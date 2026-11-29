@@ -156,6 +156,11 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     };
   }, [refresh]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(timer); }, [notice]);
+  const revealCompletion = useCallback((ticket: Ticket) => {
+    if (!ticket.completed_at || new Date(ticket.completed_at).toDateString() !== new Date().toDateString()) return;
+    setShowCompleted(true);
+    setStatus(current => current === 'all' || current === 'Done' ? current : '');
+  }, []);
   const save = useCallback(async (value: Draft) => {
     if (savingRef.current || !value.title.trim() || findArgument(value.title) !== null) return;
 
@@ -179,11 +184,12 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         }
         return ids;
       });
+      if (ticket.status === 'Done') revealCompletion(ticket);
       ticketChanges.current++;
       setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(ticket.status === 'Done' ? `Ticket #${ticket.id} completed and archived` : `Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
-  }, [changeOrder]);
+  }, [changeOrder, revealCompletion]);
   const startVoice = useCallback((automatic = false) => {
     if (typedDraft.current && (automatic || draftRef.current.title.trim())) return;
     if (!recognitionConstructor()) { if (!automatic) setError('Voice entry is unavailable in this browser. Open Tickets in Chrome or type your ticket.'); return; }
@@ -239,6 +245,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       const updated = await updateTicket(ticket.id, completing ? { ...changes, archived: true } : changes);
       if (completing) {
         await recordCompletion(ticket.id);
+        if (view === 'active') revealCompletion(updated);
         setNotice(`Ticket #${ticket.id} completed and archived`);
       }
       ticketChanges.current++;
@@ -390,5 +397,8 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <select className="inline-priority" aria-label={`Priority for ticket ${t.id}`} value={t.priority || ''} disabled={updating.has(t.id)} onChange={e => void editInline(t, { priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select>
       </div>
     </>; const highlighted = dragTarget === t.id; return android ? <AndroidTicketRow key={t.id} id={t.id} highlighted={highlighted} busy={updating.has(t.id)} open={() => setSelected(t)}>{content}</AndroidTicketRow> : <div className={`ticket-row ${highlighted ? 'drop-target' : ''}`} data-ticket-id={t.id} key={t.id} aria-busy={updating.has(t.id)}>{content}</div>; }) : <div className="empty"><TicketIcon size={30}/><p>{query || status || priority ? 'No matching tickets' : view === 'archive' ? 'No archived tickets' : 'No tickets yet'}</p>{!query && view === 'active' && <button className="text-button" onClick={() => titleInput.current?.focus()}>Add a ticket above</button>}</div>}</div><div className="panel-footer">{filtered.length} {filtered.length === 1 ? 'ticket' : 'tickets'}<span>v{__APP_VERSION__}</span></div></section>
-  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { ticketChanges.current++; if (selected.status !== 'Done' && updated.status === 'Done') void recordCompletion(updated.id); setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { ticketChanges.current++; setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
+  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { ticketChanges.current++; if (selected.status !== 'Done' && updated.status === 'Done') {
+    void recordCompletion(updated.id);
+    if (view === 'active') revealCompletion(updated);
+  } setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { ticketChanges.current++; setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
 }

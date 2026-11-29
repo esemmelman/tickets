@@ -480,11 +480,16 @@ for (const android of [false, true]) {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
     await dialog.getByRole('button', { name: 'Close ticket' }).click();
+    const showCompleted = page.getByRole('checkbox', { name: 'Show completed' });
+    await showCompleted.uncheck();
+    await page.getByLabel('Filter status').selectOption('Open');
     const completionCircle = page.getByRole('button', { name: 'Mark ticket 1002 Done', exact: true });
     await expect(completionCircle).toBeEnabled();
     await expect(completionCircle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(completionCircle.locator('svg')).toHaveCount(0);
     await completionCircle.click();
+    await expect(showCompleted).toBeChecked();
+    await expect(page.getByLabel('Filter status')).toHaveValue('');
     await expect(page.locator('.ticket-title-button')).toHaveText(['Still active', 'Complete by swipe', 'Complete by circle']);
     await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCSS('text-decoration-line', 'line-through');
 
@@ -516,7 +521,6 @@ for (const android of [false, true]) {
       expect.objectContaining({ id: 1003, status: 'Done', archived: true }),
     ]));
 
-    const showCompleted = page.getByRole('checkbox', { name: 'Show completed' });
     await expect(showCompleted).toBeChecked();
     if (android) {
       const priorityBox = (await page.getByLabel('Filter priority').boundingBox())!;

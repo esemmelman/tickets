@@ -1,6 +1,6 @@
 {
   "name": "tickets",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "description": "Personal tickets with Supabase and voice entry",
   "main": "index.js",
   "scripts": {
