@@ -162,3 +162,10 @@
 .android .ticket-metadata{display:flex;grid-column:1/-1;gap:8px}
 .android .ticket-metadata select{max-width:140px;min-height:36px}
 .android-ticket-row:not(.expanded)>.ticket-metadata{display:none}
+
+.completed-toggle{display:inline-flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap;font-size:12px;padding:4px 0}
+.compact-composer .completed-toggle input{width:16px;height:16px;min-height:0;padding:0;margin:0;accent-color:var(--green);cursor:pointer}
+.android .completed-toggle{grid-column:1/-1;justify-self:start}
+@media (min-width:801px) and (max-width:1050px){
+  .app:not(.android) .filterbar{flex-wrap:wrap}
+}

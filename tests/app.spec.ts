@@ -455,8 +455,16 @@ for (const android of [false, true]) {
       expect.objectContaining({ id: 1003, status: 'Done', archived: true }),
     ]));
 
+    const showCompleted = page.getByRole('checkbox', { name: 'Show completed' });
+    await expect(showCompleted).toBeChecked();
+    await showCompleted.uncheck();
+    await expect(page.locator('.ticket-title-button')).toHaveText(['Still active']);
     await page.reload();
+    await expect(showCompleted).not.toBeChecked();
+    await expect(page.locator('.ticket-title-button')).toHaveText(['Still active']);
+    await showCompleted.check();
     await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
+    await showCompleted.uncheck();
     if (android) await page.getByLabel('Filter status').selectOption('archive');
     else await page.getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(page.locator('.ticket-title-button')).toHaveText(['Already archived', 'Complete by circle', 'Complete by swipe']);
