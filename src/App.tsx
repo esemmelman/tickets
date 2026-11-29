@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import type { Session } from '@supabase/supabase-js';
 import { Archive, Check, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
 import { blankDraft, errorMessage, passwordExpiry, supabase } from './lib';
-import { createTicket, deleteTicket, loadTickets, updateTicket } from './api';
+import { createTicket, deleteTicket, loadTicketOrder, loadTickets, updateTicket, updateTicketOrder } from './api';
 import { priorities, statuses } from './types';
 import type { Draft, Ticket } from './types';
 import { parseVoice } from './parseVoice';
@@ -90,18 +90,21 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       document.removeEventListener('visibilitychange', updateDay);
     };
   }, []);
-  const orderKey = `tickets-order-${userId}`;
-  const [order, setOrder] = useState<number[]>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(orderKey) || '[]');
-      return Array.isArray(stored) ? stored.filter(Number.isSafeInteger) : [];
-    } catch { return []; }
-  });
-  useEffect(() => { localStorage.setItem(orderKey, JSON.stringify(order)); }, [order, orderKey]);
+  const [order, setOrder] = useState<number[]>([]);
+  const orderRevision = useRef(-1);
+  const acceptOrder = useCallback((shared: Awaited<ReturnType<typeof loadTicketOrder>>) => {
+    if (shared.revision <= orderRevision.current) return;
+    orderRevision.current = shared.revision;
+    setOrder(shared.ticket_ids);
+  }, []);
+  const changeOrder = useCallback(async (change: (previous: number[]) => number[]) => {
+    acceptOrder(await updateTicketOrder(userId, change));
+  }, [acceptOrder, userId]);
   const [dragTarget, setDragTarget] = useState<number | null>(null);
   const drag = useRef<{ id: number; pointer: number; x: number; y: number; mode: 'move' | 'swipe' | null; fromTicketNumber: boolean } | null>(null);
   const suppressDragClick = useRef(false);
   const loadedTickets = useRef<Promise<Ticket[]> | null>(null);
+  const ticketChanges = useRef(0);
   const ticketsRef = useRef(tickets);
   ticketsRef.current = tickets;
   const [selected, setSelected] = useState<Ticket | null>(null);
@@ -119,8 +122,39 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   const requestId = useRef(crypto.randomUUID());
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
-  const refresh = useCallback(async () => { setLoading(true); try { const pending = loadTickets(); loadedTickets.current = pending; const items = await pending; ticketsRef.current = items; setTickets(items); setError(''); } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); } }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  const refresh = useCallback(async (background = false) => {
+    if (background && (savingRef.current || updateLocks.current.size)) return;
+    if (!background) setLoading(true);
+    const changesBeforeRead = ticketChanges.current;
+    try {
+      const shared = loadTicketOrder(userId);
+      const pending = loadTickets();
+      loadedTickets.current = pending;
+      const [items, ordering] = await Promise.all([pending, shared]);
+      acceptOrder(ordering);
+      if (ticketChanges.current === changesBeforeRead && (!background || (!savingRef.current && !updateLocks.current.size))) {
+        ticketsRef.current = items;
+        setTickets(items);
+      }
+      if (!background) setError('');
+    } catch (e) {
+      if (!background) setError(errorMessage(e));
+    } finally {
+      if (!background) setLoading(false);
+    }
+  }, [acceptOrder, userId]);
+  useEffect(() => {
+    void refresh();
+    const sync = () => { if (document.visibilityState === 'visible') void refresh(true); };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    const timer = window.setInterval(sync, 15000);
+    return () => {
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+      window.clearInterval(timer);
+    };
+  }, [refresh]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(timer); }, [notice]);
   const save = useCallback(async (value: Draft) => {
     if (savingRef.current || !value.title.trim() || findArgument(value.title) !== null) return;
@@ -128,12 +162,12 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     savingRef.current = true; setSaving(true); setError('');
     try {
       await loadedTickets.current?.catch(() => null);
-      const existing = ticketsRef.current;
       const ticket = await createTicket(value, requestId.current);
-      setOrder(previous => {
+      const existing = await loadTickets();
+      await changeOrder(previous => {
         const remaining = orderedTickets(existing.filter(t => t.id !== ticket.id), previous);
         const active = remaining.filter(t => !t.archived && unfinished(t));
-        const ids = remaining.map(t => t.id);
+        const ids = [...new Set([...previous, ...remaining.map(t => t.id)])].filter(id => id !== ticket.id);
         if (ticket.status === 'Done') {
           ids.push(ticket.id);
         } else {
@@ -145,10 +179,11 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         }
         return ids;
       });
+      ticketChanges.current++;
       setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(ticket.status === 'Done' ? `Ticket #${ticket.id} completed and archived` : `Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
-  }, []);
+  }, [changeOrder]);
   const startVoice = useCallback((automatic = false) => {
     if (typedDraft.current && (automatic || draftRef.current.title.trim())) return;
     if (!recognitionConstructor()) { if (!automatic) setError('Voice entry is unavailable in this browser. Open Tickets in Chrome or type your ticket.'); return; }
@@ -191,8 +226,9 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
 
 
   };
-  function recordCompletion(id: number) {
-    setOrder(previous => [...orderedTickets(ticketsRef.current, previous).map(t => t.id).filter(value => value !== id), id]);
+  async function recordCompletion(id: number) {
+    try { await changeOrder(previous => [...new Set([...previous, ...ticketsRef.current.map(t => t.id)])].filter(value => value !== id).concat(id)); }
+    catch (e) { setError(errorMessage(e)); }
   }
 
   const editInline = async (ticket: Ticket, changes: Partial<Draft>) => {
@@ -202,9 +238,10 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       const completing = changes.status === 'Done';
       const updated = await updateTicket(ticket.id, completing ? { ...changes, archived: true } : changes);
       if (completing) {
-        recordCompletion(ticket.id);
+        await recordCompletion(ticket.id);
         setNotice(`Ticket #${ticket.id} completed and archived`);
       }
+      ticketChanges.current++;
       setTickets(items => items.map(t => t.id === updated.id ? updated : t));
     } catch (e) { setError(errorMessage(e)); }
     finally { updateLocks.current.delete(ticket.id); setUpdating(new Set(updateLocks.current)); }
@@ -214,6 +251,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     updateLocks.current.add(ticket.id); setUpdating(new Set(updateLocks.current)); setError('');
     try {
       await deleteTicket(ticket);
+      ticketChanges.current++;
       setTickets(items => items.filter(t => t.id !== ticket.id));
       setNotice(`Ticket #${ticket.id} deleted`);
     } catch (e) { setError(errorMessage(e)); }
@@ -236,21 +274,22 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   });
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);
 
-  function moveTicket(source: number, target: number) {
+  async function moveTicket(source: number, target: number) {
     if (source === target) return;
     const sourceDone = filtered.find(ticket => ticket.id === source)?.status === 'Done';
     const targetDone = filtered.find(ticket => ticket.id === target)?.status === 'Done';
     if (sourceDone !== targetDone) return;
-    setOrder(previous => {
-      const ids = orderedTickets(tickets, previous).map(ticket => ticket.id);
-      ids.splice(ids.indexOf(source), 1);
-      const destination = ids.indexOf(target);
-      const movingDown = filtered.findIndex(t => t.id === source) < filtered.findIndex(t => t.id === target);
-      const insertAfter = sourceDone && completionDirection < 0 ? !movingDown : movingDown;
-      ids.splice(destination + Number(insertAfter), 0, source);
-      return ids;
-    });
-    setNotice(`Ticket #${source} moved`);
+    const movingDown = filtered.findIndex(t => t.id === source) < filtered.findIndex(t => t.id === target);
+    const insertAfter = sourceDone && completionDirection < 0 ? !movingDown : movingDown;
+    try {
+      await changeOrder(previous => {
+        const ids = [...new Set([...previous, ...orderedTickets(tickets, []).map(ticket => ticket.id)])];
+        ids.splice(ids.indexOf(source), 1);
+        ids.splice(ids.indexOf(target) + Number(insertAfter), 0, source);
+        return ids;
+      });
+      setNotice(`Ticket #${source} moved`);
+    } catch (e) { setError(errorMessage(e)); }
   }
 
   function rowAt(x: number, y: number) {
@@ -295,7 +334,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       if (ticket && (ticket.status !== 'Done' || !ticket.archived)) void editInline(ticket, { status: 'Done' });
     } else if (current.mode === 'move') {
       const target = rowAt(e.clientX, e.clientY);
-      if (target !== null) moveTicket(current.id, target);
+      if (target !== null) void moveTicket(current.id, target);
     }
   }
 
@@ -343,7 +382,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
           const target = filtered[filtered.indexOf(t) + (e.key === 'ArrowDown' ? 1 : -1)];
-          if (target) moveTicket(t.id, target.id);
+          if (target) void moveTicket(t.id, target.id);
         }
         if (android && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(t); }
       }}>{t.title}</TicketTitle></span>{t.description && <p>{t.description}</p>}</div></div>
@@ -351,5 +390,5 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <select className="inline-priority" aria-label={`Priority for ticket ${t.id}`} value={t.priority || ''} disabled={updating.has(t.id)} onChange={e => void editInline(t, { priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select>
       </div>
     </>; const highlighted = dragTarget === t.id; return android ? <AndroidTicketRow key={t.id} id={t.id} highlighted={highlighted} busy={updating.has(t.id)} open={() => setSelected(t)}>{content}</AndroidTicketRow> : <div className={`ticket-row ${highlighted ? 'drop-target' : ''}`} data-ticket-id={t.id} key={t.id} aria-busy={updating.has(t.id)}>{content}</div>; }) : <div className="empty"><TicketIcon size={30}/><p>{query || status || priority ? 'No matching tickets' : view === 'archive' ? 'No archived tickets' : 'No tickets yet'}</p>{!query && view === 'active' && <button className="text-button" onClick={() => titleInput.current?.focus()}>Add a ticket above</button>}</div>}</div><div className="panel-footer">{filtered.length} {filtered.length === 1 ? 'ticket' : 'tickets'}<span>v{__APP_VERSION__}</span></div></section>
-  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { if (selected.status !== 'Done' && updated.status === 'Done') recordCompletion(updated.id); setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
+  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { ticketChanges.current++; if (selected.status !== 'Done' && updated.status === 'Done') void recordCompletion(updated.id); setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { ticketChanges.current++; setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
 }

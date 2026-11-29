@@ -9,6 +9,30 @@ export async function loadTickets(): Promise<Ticket[]> {
     if (data.length < 500) return tickets;
   }
 }
+type TicketOrder = { ticket_ids: number[]; revision: number };
+
+export async function loadTicketOrder(userId: string): Promise<TicketOrder> {
+  const { data, error } = await supabase.from('personal_ticket_orders')
+    .select('ticket_ids,revision').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return data ?? { ticket_ids: [], revision: -1 };
+}
+
+export async function updateTicketOrder(userId: string, change: (order: number[]) => number[]): Promise<TicketOrder> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await loadTicketOrder(userId);
+    const next = { ticket_ids: change(current.ticket_ids), revision: current.revision + 1 };
+    const table = supabase.from('personal_ticket_orders');
+    const result = current.revision < 0
+      ? await table.insert({ user_id: userId, ...next }).select('ticket_ids,revision').single()
+      : await table.update(next).eq('user_id', userId).eq('revision', current.revision).select('ticket_ids,revision').maybeSingle();
+    if (result.error?.code === '23505' && current.revision < 0) continue;
+    if (result.error) throw result.error;
+    if (result.data) return result.data;
+  }
+  throw new Error('The ticket order changed on another device. Try moving the ticket again.');
+}
+
 export async function createTicket(draft: Draft, requestId: string) {
   const { data, error } = await supabase.from('personal_tickets').insert({ ...draft, title: draft.title.trim(), request_id: requestId, ...(draft.status === 'Done' ? { archived: true } : {}) }).select().single();
   if (error?.code === '23505') {

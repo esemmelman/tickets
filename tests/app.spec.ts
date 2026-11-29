@@ -3,29 +3,45 @@ const userId = 'bdfe3c81-3e96-4928-aa91-dc4ebabb7e87';
 async function mockApp(page: Page, ageDays = 0, expiresIn = 3600) {
   const now = Math.floor(Date.now() / 1000);
   const jwt = `e30.${Buffer.from(JSON.stringify({ sub: userId, exp: now + expiresIn, amr: [{ method: 'password', timestamp: now - ageDays * 86400 }] })).toString('base64url')}.mock`;
-  await page.addInitScript(({ jwt, now, userId, expiresIn }) => { (window as any).webkitSpeechRecognition = undefined; localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + expiresIn, expires_in: expiresIn, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId, expiresIn });
   let tickets: any[] = [];
   let comments: any[] = [];
   let attachments: any[] = [];
-  await page.route('https://fgomaujsdblpzxhnnqrg.supabase.co/**', async route => {
-    const req = route.request(); const url = new URL(req.url()); const table = url.pathname.split('/').pop(); const method = req.method();
-    if (method === 'OPTIONS') return route.fulfill({ status: 200 });
-    if (!url.pathname.includes('/rest/v1/')) return route.fulfill({ json: {} });
-    let records = table === 'personal_tickets' ? tickets : table === 'personal_ticket_comments' ? comments : attachments;
-    let result: any = records;
-    const id = url.searchParams.get('id')?.replace('eq.', '');
-    const ticketId = url.searchParams.get('ticket_id')?.replace('eq.', '');
-    if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: data.archived ?? false, completed_at: data.status === 'Done' ? new Date().toISOString() : null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
-    else if (method === 'PATCH') { const item = records.find(t => String(t.id) === id); const changes = req.postDataJSON();
-      if (table === 'personal_tickets' && 'status' in changes && changes.status !== item.status) {
-        item.completed_at = changes.status === 'Done' ? new Date().toISOString() : null;
+  let sharedOrder: { ticket_ids: number[]; revision: number } | null = null;
+  async function connect(page: Page) {
+    await page.addInitScript(({ jwt, now, userId, expiresIn }) => { (window as any).webkitSpeechRecognition = undefined; localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + expiresIn, expires_in: expiresIn, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId, expiresIn });
+    await page.route('https://fgomaujsdblpzxhnnqrg.supabase.co/**', async route => {
+      const req = route.request(); const url = new URL(req.url()); const table = url.pathname.split('/').pop(); const method = req.method();
+      if (method === 'OPTIONS') return route.fulfill({ status: 200 });
+      if (!url.pathname.includes('/rest/v1/')) return route.fulfill({ json: {} });
+      if (table === 'personal_ticket_orders') {
+        if (method === 'POST') {
+          if (sharedOrder) return route.fulfill({ status: 409, json: { code: '23505' } });
+          sharedOrder = req.postDataJSON();
+          return route.fulfill({ json: sharedOrder });
+        }
+        if (method === 'PATCH') {
+          if (!sharedOrder || url.searchParams.get('revision') !== `eq.${sharedOrder.revision}`) return route.fulfill({ json: [] });
+          sharedOrder = req.postDataJSON();
+        }
+        return route.fulfill({ json: sharedOrder ? [sharedOrder] : [] });
       }
-      Object.assign(item, changes); result = item; }
-    else if (method === 'DELETE') { records = records.filter(t => String(t.id) !== id); if (table === 'personal_tickets') tickets = records; else if (table === 'personal_ticket_comments') comments = records; else attachments = records; result = null; }
-    else if (ticketId) result = records.filter(t => String(t.ticket_id) === ticketId);
-    return route.fulfill({ json: result, headers: { 'content-range': `0-${records.length}/${records.length}` } });
-  });
-  return { getTickets: () => tickets };
+      let records = table === 'personal_tickets' ? tickets : table === 'personal_ticket_comments' ? comments : attachments;
+      let result: any = records;
+      const id = url.searchParams.get('id')?.replace('eq.', '');
+      const ticketId = url.searchParams.get('ticket_id')?.replace('eq.', '');
+      if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: data.archived ?? false, completed_at: data.status === 'Done' ? new Date().toISOString() : null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
+      else if (method === 'PATCH') { const item = records.find(t => String(t.id) === id); const changes = req.postDataJSON();
+        if (table === 'personal_tickets' && 'status' in changes && changes.status !== item.status) {
+          item.completed_at = changes.status === 'Done' ? new Date().toISOString() : null;
+        }
+        Object.assign(item, changes); result = item; }
+      else if (method === 'DELETE') { records = records.filter(t => String(t.id) !== id); if (table === 'personal_tickets') tickets = records; else if (table === 'personal_ticket_comments') comments = records; else attachments = records; result = null; }
+      else if (ticketId) result = records.filter(t => String(t.ticket_id) === ticketId);
+      return route.fulfill({ json: result, headers: { 'content-range': `0-${records.length}/${records.length}` } });
+    });
+  }
+  await connect(page);
+  return { getTickets: () => tickets, connect };
 }
 test('CRUD, comments, find, archive, restore, delete', async ({ page }) => {
   await mockApp(page); await page.goto('./');
@@ -269,6 +285,38 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   await expect(titles).toHaveText(reordered);
   await page.getByRole('button', { name: '#1008 Top task', exact: true }).press('ArrowUp');
   await expect(titles).toHaveText(['Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'Top task', 'One']);
+});
+
+test('desktop and Android share ticket order across browser storage', async ({ page, browser }) => {
+  const shared = await mockApp(page);
+  await page.goto('./');
+  const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
+  for (const title of ['First', 'Second', 'Third']) {
+    await input.fill(title);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+  }
+
+  const androidContext = await browser.newContext({ viewport: { width: 393, height: 851 }, userAgent: 'Android Chrome' });
+  try {
+    const phone = await androidContext.newPage();
+    await shared.connect(phone);
+    await phone.goto(page.url());
+    await expect(phone.locator('.ticket-title-button')).toHaveText(['Third', 'Second', 'First']);
+    await page.getByRole('button', { name: '#1001 First', exact: true }).press('ArrowUp');
+    const reordered = ['Third', 'First', 'Second'];
+    await expect(page.locator('.ticket-title-button')).toHaveText(reordered);
+    await phone.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(phone.locator('.ticket-title-button')).toHaveText(reordered);
+
+    await phone.getByRole('button', { name: '#1003 Third', exact: true }).press('ArrowDown');
+    const phoneOrder = ['First', 'Third', 'Second'];
+    await expect(phone.locator('.ticket-title-button')).toHaveText(phoneOrder);
+    await page.reload();
+    await expect(page.locator('.ticket-title-button')).toHaveText(phoneOrder);
+  } finally {
+    await androidContext.close();
+  }
 });
 
 test('composer metadata is saved with a typed title', async ({ page }) => {
