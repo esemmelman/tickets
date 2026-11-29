@@ -655,6 +655,7 @@ test('desktop entry is compact with archive toggle and status deletion', async (
   const composer = page.getByRole('region', { name: 'Add ticket', exact: true });
   const input = composer.getByLabel('Ticket title', { exact: true });
   await input.fill('Delete from status'); await input.press('Enter');
+  await expect(input).toHaveValue('');
   const box = (await composer.boundingBox())!;
   expect(box.y).toBeLessThan(15);
   expect(box.height).toBeLessThan(60);
