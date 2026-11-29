@@ -9,7 +9,7 @@ export function AndroidTicketRow({ children, busy, open, id, highlighted }: { ch
   useEffect(() => cancel, []);
   return <div className={`ticket-row android-ticket-row ${highlighted ? 'drop-target' : ''} ${expanded ? 'expanded' : ''}`} aria-busy={busy} data-ticket-id={id}
     onPointerDown={e => {
-      if (!e.isPrimary || e.button !== 0 || (e.target as HTMLElement).closest('select, input, .close-row-fields, .ticket-actions')) return;
+      if (!e.isPrimary || e.button !== 0 || (e.target as HTMLElement).closest('select, input, .close-row-fields, .ticket-done')) return;
       cancel(); suppressClick.current = false; origin.current = { x: e.clientX, y: e.clientY };
       timer.current = setTimeout(() => { suppressClick.current = true; setExpanded(true); }, 500);
     }}
@@ -17,7 +17,7 @@ export function AndroidTicketRow({ children, busy, open, id, highlighted }: { ch
     onPointerUp={cancel} onPointerCancel={() => { cancel(); suppressClick.current = true; }} onPointerLeave={cancel}
     onContextMenu={e => e.preventDefault()}
     onClickCapture={e => {
-      if ((e.target as HTMLElement).closest('select, input, .close-row-fields, .ticket-actions')) return;
+      if ((e.target as HTMLElement).closest('select, input, .close-row-fields, .ticket-done')) return;
       e.stopPropagation();
       if (suppressClick.current && e.detail !== 0) { e.preventDefault(); suppressClick.current = false; return; }
       open();

@@ -10,7 +10,7 @@ export async function loadTickets(): Promise<Ticket[]> {
   }
 }
 export async function createTicket(draft: Draft, requestId: string) {
-  const { data, error } = await supabase.from('personal_tickets').insert({ ...draft, title: draft.title.trim(), request_id: requestId }).select().single();
+  const { data, error } = await supabase.from('personal_tickets').insert({ ...draft, title: draft.title.trim(), request_id: requestId, ...(draft.status === 'Done' ? { archived: true } : {}) }).select().single();
   if (error?.code === '23505') {
     const existing = await supabase.from('personal_tickets').select('*').eq('request_id', requestId).single();
     if (existing.error) throw existing.error;

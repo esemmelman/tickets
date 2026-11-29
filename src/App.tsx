@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Archive, ArrowDown, Check, Circle, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
 import { blankDraft, errorMessage, passwordExpiry, supabase } from './lib';
@@ -80,7 +80,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   });
   useEffect(() => { localStorage.setItem(orderKey, JSON.stringify(order)); }, [order, orderKey]);
   const [dragTarget, setDragTarget] = useState<number | null>(null);
-  const drag = useRef<{ id: number; pointer: number; x: number; y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ id: number; pointer: number; x: number; y: number; mode: 'move' | 'swipe' | null; fromTitle: boolean } | null>(null);
   const suppressDragClick = useRef(false);
   const loadedTickets = useRef<Promise<Ticket[]> | null>(null);
   const ticketsRef = useRef(tickets);
@@ -115,19 +115,19 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         const remaining = orderedTickets(existing.filter(t => t.id !== ticket.id), previous);
         const active = remaining.filter(t => !t.archived && unfinished(t));
         const ids = remaining.map(t => t.id);
-        if (ticket.priority === 'Low') {
-          const lastMedium = active.filter(t => t.priority === 'Medium').at(-1);
-          const after = lastMedium ?? active.at(-1);
-          ids.splice(after ? ids.indexOf(after.id) + 1 : ids.length, 0, ticket.id);
+        if (ticket.status === 'Done') {
+          ids.push(ticket.id);
         } else {
-          const index = ticket.priority === 'High' || ticket.priority === 'Urgent' ? 0 : Math.floor(active.length / 2);
-          const anchor = active[index];
-          ids.splice(anchor ? ids.indexOf(anchor.id) : ids.length, 0, ticket.id);
+          const precedingPriority = ticket.priority === 'Low' ? 'Medium' : ticket.priority === 'Medium' ? 'High' : null;
+          const preceding = precedingPriority ? active.filter(t => t.priority === precedingPriority).at(-1) : undefined;
+          const after = preceding ?? (ticket.priority === 'Low' ? active.at(-1) : undefined);
+          const index = after ? ids.indexOf(after.id) + 1 : active.length ? ids.indexOf(active[0].id) : ids.length;
+          ids.splice(index, 0, ticket.id);
         }
         return ids;
       });
       setSort('manual');
-      setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(`Ticket #${ticket.id} saved`); }
+      setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(ticket.status === 'Done' ? `Ticket #${ticket.id} completed and archived` : `Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
   }, []);
@@ -173,11 +173,20 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
 
 
   };
+  function recordCompletion(id: number) {
+    setOrder(previous => [...orderedTickets(ticketsRef.current, previous).map(t => t.id).filter(value => value !== id), id]);
+  }
+
   const editInline = async (ticket: Ticket, changes: Partial<Draft>) => {
     if (updateLocks.current.has(ticket.id)) return;
     updateLocks.current.add(ticket.id); setUpdating(new Set(updateLocks.current)); setError('');
     try {
-      const updated = await updateTicket(ticket.id, changes);
+      const completing = changes.status === 'Done';
+      const updated = await updateTicket(ticket.id, completing ? { ...changes, archived: true } : changes);
+      if (completing) {
+        recordCompletion(ticket.id);
+        setNotice(`Ticket #${ticket.id} completed and archived`);
+      }
       setTickets(items => items.map(t => t.id === updated.id ? updated : t));
     } catch (e) { setError(errorMessage(e)); }
     finally { updateLocks.current.delete(ticket.id); setUpdating(new Set(updateLocks.current)); }
@@ -199,6 +208,14 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     `${t.id} ${t.title} ${t.description} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, '')));
   if (sort === 'newest') filtered.sort((a, b) => b.id - a.id);
   if (sort === 'priority') filtered.sort((a, b) => priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!));
+  if (view === 'archive') {
+    const positions = new Map(order.map((id, index) => [id, index]));
+    filtered.sort((a, b) => {
+      if (a.status !== 'Done' || b.status !== 'Done') return Number(a.status === 'Done') - Number(b.status === 'Done');
+      return (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
+        a.updated_at.localeCompare(b.updated_at) || a.id - b.id;
+    });
+  }
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);
 
   function moveTicket(source: number, target: number) {
@@ -219,6 +236,47 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     return row ? Number(row.dataset.ticketId) : null;
   }
 
+  function startGesture(e: PointerEvent<HTMLDivElement>) {
+    suppressDragClick.current = false;
+    if (e.button !== 0 || !e.isPrimary) return;
+    const target = e.target as Element;
+    const row = target.closest<HTMLElement>('[data-ticket-id]');
+    if (!row || target.closest('select, input, .ticket-done, .close-row-fields')) return;
+    const fromTitle = !!target.closest('.ticket-title');
+    if (!fromTitle && target.closest('button')) return;
+    // Capture real pointers only. Android's row also handles synthetic cancel events.
+    try { target.setPointerCapture(e.pointerId); } catch { return; }
+    drag.current = { id: Number(row.dataset.ticketId), pointer: e.pointerId, x: e.clientX, y: e.clientY, mode: null, fromTitle };
+  }
+
+  function trackGesture(e: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointer !== e.pointerId) return;
+    const dx = e.clientX - current.x;
+    const dy = e.clientY - current.y;
+    if (!current.mode && Math.hypot(dx, dy) >= 8) {
+      if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.3) current.mode = 'swipe';
+      else if (current.fromTitle && sort === 'manual' && Math.abs(dy) > Math.abs(dx)) current.mode = 'move';
+    }
+    if (current.mode === 'move') setDragTarget(rowAt(e.clientX, e.clientY));
+  }
+
+  function endGesture(e: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointer !== e.pointerId) return;
+    trackGesture(e);
+    drag.current = null;
+    setDragTarget(null);
+    suppressDragClick.current = Math.hypot(e.clientX - current.x, e.clientY - current.y) >= 8;
+    if (current.mode === 'swipe' && current.x - e.clientX >= 55 && current.x - e.clientX > Math.abs(e.clientY - current.y) * 1.3) {
+      const ticket = tickets.find(t => t.id === current.id);
+      if (ticket && (ticket.status !== 'Done' || !ticket.archived)) void editInline(ticket, { status: 'Done' });
+    } else if (current.mode === 'move') {
+      const target = rowAt(e.clientX, e.clientY);
+      if (target !== null) moveTicket(current.id, target);
+    }
+  }
+
   return <div className={`app ${android ? 'android' : ''}`}><main className="workspace"><header className="topbar"><div className="brand"><span className="brand-icon"><TicketIcon size={23}/></span><h1>Tickets</h1><span className="version">v{__APP_VERSION__}</span></div><div className="account"><span>{email}</span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={async () => { const { error } = await supabase.auth.signOut({ scope: 'local' }); if (error) setError(error.message); }}><LogOut size={18}/></button></div></header>
     <section className={`composer compact-composer ${listening ? 'is-listening' : ''}`} aria-label="Add ticket">
       <form onSubmit={e => { e.preventDefault(); submit(); }}>
@@ -233,42 +291,27 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     {error && <div className="error-banner" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
     <section className="ticket-panel" aria-label="Tickets">
     <div className={`ticket-list ${sort === 'manual' ? 'reorderable' : ''}`}
-      onPointerDownCapture={() => { suppressDragClick.current = false; }}
+      onPointerDownCapture={startGesture}
+      onPointerMove={trackGesture}
+      onPointerUp={endGesture}
+      onLostPointerCapture={e => {
+        if (drag.current?.pointer !== e.pointerId) return;
+        drag.current = null;
+        setDragTarget(null);
+      }}
       onClickCapture={e => {
         if (!suppressDragClick.current || e.detail === 0) return;
         suppressDragClick.current = false;
         e.stopPropagation();
         e.preventDefault();
-      }}>{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const doneButton = <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} disabled={updating.has(t.id) || t.status === 'Done'} onClick={() => void editInline(t, { status: 'Done' })}>d</button>; const content = <>
-      <div className="ticket-title"
-        onPointerDown={e => {
-          if (sort !== 'manual' || e.button !== 0 || !e.isPrimary) return;
-          (e.target as Element).setPointerCapture(e.pointerId);
-          drag.current = { id: t.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-        }}
-        onPointerMove={e => {
-          const current = drag.current;
-          if (!current || current.pointer !== e.pointerId) return;
-          if (!current.moved && Math.hypot(e.clientX - current.x, e.clientY - current.y) < 6) return;
-          current.moved = true;
-          setDragTarget(rowAt(e.clientX, e.clientY));
-        }}
-        onPointerUp={e => {
-          const current = drag.current;
-          if (!current || current.pointer !== e.pointerId) return;
-          drag.current = null;
-          setDragTarget(null);
-          if (!current.moved) return;
-          suppressDragClick.current = true;
-          const target = rowAt(e.clientX, e.clientY);
-          if (target !== null) moveTicket(current.id, target);
-        }}
-        onLostPointerCapture={e => {
-          if (drag.current?.pointer !== e.pointerId) return;
-          drag.current = null;
-          setDragTarget(null);
-        }}><span className={`status-icon ${t.status === 'Done' ? 'done' : ''}`}>{t.status === 'Done' ? <Check size={17}/> : <Circle size={17}/>}</span><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className="ticket-title-button" aria-description={[
-        sort === 'manual' ? 'Drag or use Up and Down to move this ticket.' : '',
+      }}>{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const completed = t.status === 'Done'; const content = <>
+      <div className="ticket-title">
+        <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
+          disabled={updating.has(t.id) || (completed && t.archived)} onClick={() => void editInline(t, { status: 'Done' })}>
+          {completed ? <Check size={17}/> : <Circle size={17}/>}
+        </button><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
+        sort === 'manual' ? 'Drag up or down to move this ticket.' : '',
+        completed && t.archived ? '' : 'Swipe left to complete and archive.',
         android ? 'Long press to edit status and priority.' : '',
       ].filter(Boolean).join(' ') || undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => {
         if (sort === 'manual' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -281,7 +324,6 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <div className="ticket-metadata"><select className={`inline-status status-${(t.status || '').toLowerCase().replaceAll(' ', '-')}`} aria-label={`Status for ticket ${t.id}`} value={t.status || ''} disabled={updating.has(t.id)} onChange={e => { if (e.target.value === 'delete') void removeTicket(t); else void editInline(t, { status: e.target.value as Draft['status'] || null }); }}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}{!android && <option value="delete">Delete</option>}</select>
       <select className="inline-priority" aria-label={`Priority for ticket ${t.id}`} value={t.priority || ''} disabled={updating.has(t.id)} onChange={e => void editInline(t, { priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select>
       </div>
-      <div className="ticket-actions">{doneButton}</div>
     </>; const highlighted = dragTarget === t.id; return android ? <AndroidTicketRow key={t.id} id={t.id} highlighted={highlighted} busy={updating.has(t.id)} open={() => setSelected(t)}>{content}</AndroidTicketRow> : <div className={`ticket-row ${highlighted ? 'drop-target' : ''}`} data-ticket-id={t.id} key={t.id} aria-busy={updating.has(t.id)}>{content}</div>; }) : <div className="empty"><TicketIcon size={30}/><p>{query || status || priority ? 'No matching tickets' : view === 'archive' ? 'No archived tickets' : 'No tickets yet'}</p>{!query && view === 'active' && <button className="text-button" onClick={() => titleInput.current?.focus()}>Add a ticket above</button>}</div>}</div><div className="panel-footer">{filtered.length} {filtered.length === 1 ? 'ticket' : 'tickets'}<span>v{__APP_VERSION__}</span></div></section>
-  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
+  </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { if (selected.status !== 'Done' && updated.status === 'Done') recordCompletion(updated.id); setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
 }

@@ -15,7 +15,7 @@ async function mockApp(page: Page, ageDays = 0) {
     let result: any = records;
     const id = url.searchParams.get('id')?.replace('eq.', '');
     const ticketId = url.searchParams.get('ticket_id')?.replace('eq.', '');
-    if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
+    if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: data.archived ?? false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
     else if (method === 'PATCH') { const item = records.find(t => String(t.id) === id); Object.assign(item, req.postDataJSON()); result = item; }
     else if (method === 'DELETE') { records = records.filter(t => String(t.id) !== id); if (table === 'personal_tickets') tickets = records; else if (table === 'personal_ticket_comments') comments = records; else attachments = records; result = null; }
     else if (ticketId) result = records.filter(t => String(t.ticket_id) === ticketId);
@@ -217,7 +217,10 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
     await input.press('Enter');
     await expect(input).toHaveValue('');
   }
-  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Three', 'One']);
+  await expect(titles).toHaveText(['Five', 'Four', 'Three', 'Two', 'One']);
+  const existingHigh = page.getByLabel('Priority for ticket 1002');
+  await existingHigh.selectOption('High');
+  await expect(existingHigh).toBeEnabled();
   const existingLow = page.getByLabel('Priority for ticket 1001');
   await existingLow.selectOption('Low');
   await expect(existingLow).toBeEnabled();
@@ -231,7 +234,7 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
     await expect(titles.filter({ hasText: title })).toBeVisible();
     expect(state.getTickets().at(-1)).toMatchObject({ title, priority });
   }
-  await expect(titles).toHaveText(['Top task', 'Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'One']);
+  await expect(titles).toHaveText(['Top task', 'Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'One']);
 
   const titleBox = (await page.getByRole('button', { name: '#1008 Top task', exact: true }).boundingBox())!;
   const destination = (await page.getByRole('button', { name: '#1001 One', exact: true }).boundingBox())!;
@@ -245,13 +248,13 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   await page.mouse.down();
   await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 5 });
   await page.mouse.up();
-  const reordered = ['Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'One', 'Top task'];
+  const reordered = ['Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'One', 'Top task'];
   await expect(titles).toHaveText(reordered);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await expect(titles).toHaveText(reordered);
   await page.getByRole('button', { name: '#1008 Top task', exact: true }).press('ArrowUp');
-  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'Top task', 'One']);
+  await expect(titles).toHaveText(['Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'Top task', 'One']);
 });
 
 test('composer metadata is saved with a typed title', async ({ page }) => {
@@ -302,7 +305,7 @@ test('microphone permission errors are visible and preserve the draft', async ({
 });
 
 
-test('default view excludes Done and Cancelled but explicit status filters can show them', async ({ page }) => {
+test('Done is archived and Cancelled can still be found in active filters', async ({ page }) => {
   await mockApp(page); await page.goto('./');
   const input = page.getByLabel('Ticket title', { exact: true });
   for (const title of ['Open task', 'Finished task', 'Cancelled task', 'No status task']) {
@@ -318,12 +321,13 @@ test('default view excludes Done and Cancelled but explicit status filters can s
   await expect(page.locator('.ticket-title-button')).toHaveText(['No status task', 'Open task']);
   await expect(page.locator('.tabs')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archive', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByLabel('Filter status').selectOption('Done');
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(page.locator('.ticket-title-button')).toHaveText(['Finished task']);
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await page.getByLabel('Filter status').selectOption('Cancelled');
   await expect(page.locator('.ticket-title-button')).toHaveText(['Cancelled task']);
   await page.getByLabel('Filter status').selectOption('all');
-  await expect(page.locator('.ticket-title-button')).toHaveCount(4);
+  await expect(page.locator('.ticket-title-button')).toHaveCount(3);
 });
 
  test('Android long press reveals editable fields, tap opens details, and scrolling cancels the hold', async ({ page }) => {
@@ -396,7 +400,7 @@ test('Android searches through ticket entry and Archive is selected through stat
 });
 
 for (const android of [false, true]) {
-  test(`D marks a ticket Done without opening details (${android ? 'Android' : 'desktop'})`, async ({ page }) => {
+  test(`swipe and circle complete and archive tickets (${android ? 'Android' : 'desktop'})`, async ({ page }) => {
     if (android) {
       await page.setViewportSize({ width: 393, height: 851 });
       await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android Chrome' }));
@@ -404,14 +408,50 @@ for (const android of [false, true]) {
     const state = await mockApp(page);
     await page.goto('./');
     const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
-    await input.fill('Complete this task');
-    await input.press('Enter');
-    await page.getByRole('button', { name: 'Mark ticket 1001 Done', exact: true }).click();
+    for (const title of ['Already archived', 'Complete by circle', 'Complete by swipe']) {
+      await input.fill(title);
+      await input.press('Enter');
+      await expect(input).toHaveValue('');
+    }
+
+    await page.getByRole('button', { name: '#1001 Already archived', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close ticket' }).click();
+    await page.getByRole('button', { name: 'Mark ticket 1002 Done', exact: true }).click();
+    await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCount(0);
+
+    const swipeTitle = page.getByRole('button', { name: '#1003 Complete by swipe', exact: true });
+    const box = (await swipeTitle.boundingBox())!;
+    const x = box.x + box.width - 3;
+    const y = box.y + box.height / 2;
+    if (android) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (const offset of [15, 35, 60, 95]) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - offset, y }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 95, y, { steps: 6 });
+      await page.mouse.up();
+    }
     await expect(page.locator('.ticket-row')).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(state.getTickets()[0].status).toBe('Done');
-    await page.getByLabel('Filter status').selectOption('Done');
-    await expect(page.getByRole('button', { name: 'Mark ticket 1001 Done', exact: true })).toBeDisabled();
+    await expect(dialog).toHaveCount(0);
+    expect(state.getTickets().slice(1)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 1002, status: 'Done', archived: true }),
+      expect.objectContaining({ id: 1003, status: 'Done', archived: true }),
+    ]));
+
+    await page.reload();
+    if (android) await page.getByLabel('Filter status').selectOption('archive');
+    else await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(page.locator('.ticket-title-button')).toHaveText(['Already archived', 'Complete by circle', 'Complete by swipe']);
+    await expect(swipeTitle).toHaveCSS('text-decoration-line', 'line-through');
+    await expect(page.getByRole('button', { name: 'Mark ticket 1003 Done', exact: true })).toBeDisabled();
   });
 }
 

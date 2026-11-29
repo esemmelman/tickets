@@ -82,16 +82,14 @@
 .android .sort select{width:100%;min-width:0}
 .android .ticket-title>div{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:0;flex:1}
 .android .ticket-title .number{margin:0;white-space:pre;font-family:ui-monospace,monospace}
-.android .ticket-title .status-icon{display:none}
 .android .ticket-title-button{min-width:0;font-size:17px;line-height:1.4}
 .android .ticket-title p{grid-column:2}
 
-.ticket-done{width:30px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
+.ticket-done{width:24px;flex:0 0 24px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
 .reorderable .ticket-title,.reorderable .ticket-title-button{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .reorderable .ticket-title:active,.reorderable .ticket-title-button:active{cursor:grabbing}
 .ticket-done:hover:not(:disabled){background:#edf5f1}
 .ticket-row.drop-target{background:#eaf5ef;box-shadow:inset 0 -2px #419a87}
-.ticket-actions{display:flex;justify-content:flex-end;align-items:center;gap:3px;grid-column:4;grid-row:1}
 .table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 30px}
 .table-head,.ticket-row{gap:8px}
 .ticket-row{min-height:34px;padding:2px 16px}
@@ -99,7 +97,6 @@
 .android .ticket-title{grid-column:1;margin:0;min-height:0}
 .android-ticket-row:not(.expanded),.android-ticket-row.expanded{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
 .android .ticket-title{grid-column:1/3}
-.android-ticket-row .ticket-actions{grid-column:3}
 .android-ticket-row.expanded>select{min-height:36px}
 .android .ticket-title-text{min-width:0}
 .android .ticket-title-button:focus-visible{outline:3px solid #73b8a7;outline-offset:3px}
@@ -110,7 +107,6 @@
 @media(max-width:800px){
   .app:not(.android) .ticket-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding:3px 10px;row-gap:3px}
   .app:not(.android) .ticket-title{grid-column:1/3}
-  .app:not(.android) .ticket-actions{grid-column:3}
 }
 
 .android .composer-input-bar{grid-template-columns:minmax(0,1fr) auto}
@@ -144,23 +140,23 @@
   .app:not(.android) .composer-input-bar>input,.app:not(.android) .composer-input-bar>fieldset{grid-column:1/-1}
 }
 
-.ticket-list{display:grid;grid-template-columns:minmax(0,max-content) 140px 112px 30px minmax(0,1fr);column-gap:8px}
+.ticket-list{display:grid;grid-template-columns:minmax(0,max-content) 140px 112px minmax(0,1fr);column-gap:8px}
 .ticket-list>.ticket-row{grid-column:1/-1;grid-template-columns:subgrid}
 .ticket-list>.empty{grid-column:1/-1}
 .ticket-title p{contain:inline-size}
+.ticket-row{touch-action:pan-y}
+.ticket-title-button.completed-title{text-decoration:line-through}
 .ticket-metadata{display:contents}
 @media(max-width:800px){
-  .ticket-list{grid-template-columns:minmax(0,max-content) 30px minmax(0,1fr)}
+  .ticket-list{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
   .app:not(.android) .ticket-list>.ticket-row{grid-template-columns:subgrid}
   .app:not(.android) .ticket-title{grid-column:1}
-  .app:not(.android) .ticket-actions{grid-column:2}
   .ticket-metadata{display:flex;grid-column:1/-1;gap:8px}
   .ticket-metadata select{max-width:140px}
 }
-.android .ticket-list{grid-template-columns:minmax(0,max-content) 30px minmax(0,1fr)}
+.android .ticket-list{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
 .android .ticket-list>.ticket-row{grid-template-columns:subgrid}
 .android .ticket-title{grid-column:1}
-.android-ticket-row .ticket-actions{grid-column:2}
 .android .ticket-metadata{display:flex;grid-column:1/-1;gap:8px}
 .android .ticket-metadata select{max-width:140px;min-height:36px}
 .android-ticket-row:not(.expanded)>.ticket-metadata{display:none}
