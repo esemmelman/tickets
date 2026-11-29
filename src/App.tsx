@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Archive, ArrowDown, Check, Circle, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
+import { Archive, ArrowDown, Check, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
 import { blankDraft, errorMessage, passwordExpiry, supabase } from './lib';
 import { createTicket, deleteTicket, loadTickets, updateTicket } from './api';
 import { priorities, statuses } from './types';
@@ -308,7 +308,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <div className="ticket-title">
         <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
           disabled={updating.has(t.id) || (completed && t.archived)} onClick={() => void editInline(t, { status: 'Done' })}>
-          {completed ? <Check size={17}/> : <Circle size={17}/>}
+          <Check size={15} strokeWidth={3} aria-hidden="true"/>
         </button><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
         sort === 'manual' ? 'Drag up or down to move this ticket.' : '',
         completed && t.archived ? '' : 'Swipe left to complete and archive.',

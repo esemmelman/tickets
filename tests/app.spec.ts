@@ -418,7 +418,10 @@ for (const android of [false, true]) {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
     await dialog.getByRole('button', { name: 'Close ticket' }).click();
-    await page.getByRole('button', { name: 'Mark ticket 1002 Done', exact: true }).click();
+    const completionCircle = page.getByRole('button', { name: 'Mark ticket 1002 Done', exact: true });
+    await expect(completionCircle).toBeEnabled();
+    await expect(completionCircle).toHaveCSS('background-color', 'rgb(23, 104, 93)');
+    await completionCircle.click();
     await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCount(0);
 
     const swipeTitle = page.getByRole('button', { name: '#1003 Complete by swipe', exact: true });

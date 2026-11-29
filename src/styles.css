@@ -85,10 +85,11 @@
 .android .ticket-title-button{min-width:0;font-size:17px;line-height:1.4}
 .android .ticket-title p{grid-column:2}
 
-.ticket-done{width:24px;flex:0 0 24px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
+.ticket-done{width:24px;flex:0 0 24px;height:24px;padding:0;border-radius:50%;background:var(--green);color:#fff}
 .reorderable .ticket-title,.reorderable .ticket-title-button{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .reorderable .ticket-title:active,.reorderable .ticket-title-button:active{cursor:grabbing}
-.ticket-done:hover:not(:disabled){background:#edf5f1}
+.ticket-done:hover:not(:disabled){background:#0e544b}
+.ticket-done:disabled{background:#edf5f1;color:var(--green)}
 .ticket-row.drop-target{background:#eaf5ef;box-shadow:inset 0 -2px #419a87}
 .table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 30px}
 .table-head,.ticket-row{gap:8px}
