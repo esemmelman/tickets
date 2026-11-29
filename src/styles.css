@@ -40,11 +40,11 @@
   .ticket-row .inline-date{grid-column:1/-1}
 }
 
-/* One input bar: title on the left, draft controls starting at 41%. */
+/* Compact entry and ticket controls. */
 .composer-input-bar{display:grid;grid-template-columns:minmax(0,41fr) minmax(0,59fr);align-items:center;background:#fff;border:1px solid #dce3df;border-radius:10px;padding:4px 8px 4px 0}
 .composer-input-bar:focus-within,.is-listening .composer-input-bar{border-color:#419a87;box-shadow:0 0 0 3px #17685d12}
 .compact-composer .composer-input-bar>input{border:0;background:transparent;box-shadow:none;min-height:46px}
-.compact-composer .fields{margin:0;gap:8px;grid-template-columns:1.2fr 1fr 1fr}
+.compact-composer .fields{margin:0;gap:8px;grid-template-columns:1fr 1fr}
 .compact-composer .fields label{min-width:0;gap:0;font-size:10px;color:var(--muted)}
 .compact-composer .fields>label:first-child{grid-column:auto}
 .compact-composer .fields input,.compact-composer .fields select{min-height:32px;padding:4px 6px;font-size:14px;border:0;background:transparent;border-radius:4px;box-shadow:none}
@@ -52,7 +52,7 @@
   .composer-input-bar{grid-template-columns:minmax(0,1fr);padding:4px 8px}
   .composer-input-bar fieldset{border-top:1px solid var(--border);padding-top:6px}
   .compact-composer .composer-input-bar>input{padding-left:8px}
-  .compact-composer .fields{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:3px}
+  .compact-composer .fields{gap:3px}
   .compact-composer .fields label{font-size:12px}
   .compact-composer .fields input,.compact-composer .fields select{font-size:16px;min-height:40px;padding:4px 0}
 }
@@ -126,14 +126,21 @@
   .app:not(.android) .topbar{grid-column:2;grid-row:1;height:auto;padding:0;border:0;background:transparent}
   .app:not(.android) .topbar .brand,.app:not(.android) .account>span{display:none}
   .app:not(.android) .compact-composer{grid-column:1;grid-row:1;margin:0}
-  .app:not(.android) .composer-input-bar{grid-template-columns:minmax(160px,1fr) minmax(380px,1.35fr) auto;padding:2px 6px;border-radius:7px;gap:8px}
+  .app:not(.android) .composer-input-bar{grid-template-columns:minmax(155px,1fr) minmax(145px,.7fr) auto auto;padding:2px 6px;border-radius:7px;gap:8px}
   .app:not(.android) .compact-composer .composer-input-bar>input{min-height:36px;padding:6px 8px;font-size:14px}
   .app:not(.android) .compact-composer .fields{align-items:center}
   .app:not(.android) .compact-composer .fields input,.app:not(.android) .compact-composer .fields select{min-height:26px;padding:2px 4px;font-size:12px}
-  .app:not(.android) .compact-composer .date-field{display:flex;align-items:center;gap:4px}
-  .app:not(.android) .compact-composer .no-date{white-space:nowrap;padding:2px;min-height:24px}
   .archive-toggle{min-height:32px;padding:5px 8px;font-size:12px}
   .archive-toggle[aria-pressed="true"]{background:var(--green);color:#fff}
   .app:not(.android) .filterbar{padding:6px 10px;gap:8px;align-items:center}
   .app:not(.android) .filterbar input,.app:not(.android) .filterbar>select,.app:not(.android) .sort select{min-height:32px;padding-top:4px;padding-bottom:4px}
+}
+
+.composer-input-bar .filterbar{padding:0;align-items:center}
+.android .composer-input-bar .filterbar{grid-column:1/-1;padding:4px 0}
+.upload-button.is-dragging{background:#edf5f1;border-color:var(--green)}
+.upload-button[aria-disabled="true"]{cursor:default;opacity:.55}
+@media(max-width:800px){
+  .app:not(.android) .composer-input-bar{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:4px 8px}
+  .app:not(.android) .composer-input-bar>input,.app:not(.android) .composer-input-bar>fieldset{grid-column:1/-1}
 }

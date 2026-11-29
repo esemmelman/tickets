@@ -27,14 +27,15 @@ export class VoiceCapture {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (this.stopped) { this.release(); return; }
       this.context = new AudioContext();
-      await this.context.resume();
-      if (this.stopped) { this.release(); return; }
+      // Autoplay rules may suspend the analyser until the user interacts.
+      void this.context.resume().catch(() => {});
       const analyser = this.context.createAnalyser();
       analyser.fftSize = 1024;
       this.context.createMediaStreamSource(this.stream).connect(analyser);
       const data = new Float32Array(analyser.fftSize);
       this.lastSound = Date.now();
       this.interval = setInterval(() => {
+        if (this.context?.state !== 'running') return;
         analyser.getFloatTimeDomainData(data);
         const rms = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
         if (rms > 0.018) this.lastSound = Date.now();
@@ -44,13 +45,11 @@ export class VoiceCapture {
       const recognition = new Constructor();
       this.recognition = recognition;
       recognition.continuous = !android;
-      if (android) {
-        // Let the recognition service own the microphone on Android.
-        const silence = () => { clearTimeout(this.fallback); this.fallback = setTimeout(() => this.stop(true), 3000); };
-        recognition.onstart = () => { this.lastSound = Date.now(); silence(); };
-        recognition.onspeechstart = () => clearTimeout(this.fallback);
-        recognition.onspeechend = silence;
-      }
+      const usesSpeechTimer = () => android || this.context?.state !== 'running';
+      const silence = () => { clearTimeout(this.fallback); this.fallback = setTimeout(() => this.stop(true), 3000); };
+      recognition.onstart = () => { this.lastSound = Date.now(); if (usesSpeechTimer()) silence(); };
+      recognition.onspeechstart = () => clearTimeout(this.fallback);
+      recognition.onspeechend = () => { if (usesSpeechTimer()) silence(); };
       recognition.interimResults = true;
       recognition.lang = 'en-US';
       recognition.onresult = event => {
@@ -58,7 +57,7 @@ export class VoiceCapture {
         this.text = [this.previous, current].filter(Boolean).join(' ');
         this.lastSound = Date.now();
         this.callbacks.transcript(this.text);
-        if (android) { clearTimeout(this.fallback); this.fallback = setTimeout(() => this.stop(true), 3000); }
+        if (usesSpeechTimer()) silence();
       };
       recognition.onerror = event => {
         if (this.stopped || this.finishing) return;
@@ -69,7 +68,7 @@ export class VoiceCapture {
       recognition.onend = () => {
         if (this.stopped) return;
         if (this.finishing) { this.complete(); return; }
-        if (android) {
+        if (usesSpeechTimer()) {
           clearTimeout(this.fallback);
           this.fallback = setTimeout(() => this.stop(true), Math.max(0, 3000 - (Date.now() - this.lastSound)));
           return;
@@ -88,6 +87,7 @@ export class VoiceCapture {
     this.finishing = true;
     this.save = save;
     clearInterval(this.interval);
+    clearTimeout(this.fallback);
     this.stream?.getTracks().forEach(track => track.stop());
     this.fallback = setTimeout(() => this.complete(), 1200);
     if (this.recognition) { try { this.recognition.stop(); } catch { this.complete(); } }

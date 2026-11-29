@@ -17,8 +17,8 @@ function findArgument(text: string): string | null {
   return text.match(/^\s*find(?:\s+|$)(.*)$/i)?.[1].trim() ?? null;
 }
 
-function Fields({ draft, change }: { draft: Draft; change: (draft: Draft) => void }) {
-  return <div className="fields"><div className="date-field"><label>Due date<input type="date" value={draft.due_date || ''} onChange={e => change({ ...draft, due_date: e.target.value || null })}/></label><button type="button" className="no-date" aria-pressed={!draft.due_date} onClick={() => change({ ...draft, due_date: null })}>No date</button></div><label>Priority<select value={draft.priority || ''} onChange={e => change({ ...draft, priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status || ''} onChange={e => change({ ...draft, status: e.target.value as Draft['status'] || null })}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>;
+function Fields({ draft, change, showDate = true }: { draft: Draft; showDate?: boolean; change: (draft: Draft) => void }) {
+  return <div className="fields">{showDate && <div className="date-field"><label>Due date<input type="date" value={draft.due_date || ''} onChange={e => change({ ...draft, due_date: e.target.value || null })}/></label><button type="button" className="no-date" aria-pressed={!draft.due_date} onClick={() => change({ ...draft, due_date: null })}>No date</button></div>}<label>Priority<select value={draft.priority || ''} onChange={e => change({ ...draft, priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status || ''} onChange={e => change({ ...draft, status: e.target.value as Draft['status'] || null })}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>;
 }
 export { Fields };
 function SignIn({ message }: { message: string }) {
@@ -80,24 +80,23 @@ function Workspace({ email }: { email: string }) {
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const refresh = useCallback(async () => { setLoading(true); try { setTickets(await loadTickets()); setError(''); } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); } }, []);
-  useEffect(() => { void refresh(); return () => { voice.current?.cancel(); }; }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(timer); }, [notice]);
-  const save = async (value = draft) => {
+  const save = useCallback(async (value: Draft) => {
     if (savingRef.current || !value.title.trim() || findArgument(value.title) !== null) return;
 
     savingRef.current = true; setSaving(true); setError('');
     try { const ticket = await createTicket(value, requestId.current); setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(`Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
-  };
-  const toggleVoice = () => {
-
-    if (listening) { voice.current?.stop(false); return; }
-    if (typedDraft.current && draftRef.current.title.trim()) return;
-    if (!recognitionConstructor()) { setError('Voice entry is unavailable in this browser. Open Tickets in Chrome or type your ticket.'); return; }
+  }, []);
+  const startVoice = useCallback((automatic = false) => {
+    if (typedDraft.current && (automatic || draftRef.current.title.trim())) return;
+    if (!recognitionConstructor()) { if (!automatic) setError('Voice entry is unavailable in this browser. Open Tickets in Chrome or type your ticket.'); return; }
     typedDraft.current = false;
     setListening(true); setError('');
-    const starting = { ...draft, title: findArgument(draft.title) !== null ? '' : draft.title };
+    const current = draftRef.current;
+    const starting = { ...current, title: findArgument(current.title) !== null ? '' : current.title };
     const parseEntry = (text: string) => {
       const title = [starting.title, text].filter(Boolean).join(' ');
       const command = title.replace(/[.!?]+$/, '');
@@ -115,7 +114,11 @@ function Workspace({ email }: { email: string }) {
       error: message => { setListening(false); setError(message); },
     });
     void voice.current.start();
-  };
+  }, [save]);
+  useEffect(() => {
+    const startup = window.setTimeout(() => startVoice(true), 0);
+    return () => { window.clearTimeout(startup); voice.current?.cancel(); };
+  }, [startVoice]);
   const submit = () => {
 
     if (listening) voice.current?.stop(true);
@@ -156,15 +159,15 @@ function Workspace({ email }: { email: string }) {
     <section className={`composer compact-composer ${listening ? 'is-listening' : ''}`} aria-label="Add ticket">
       <form onSubmit={e => { e.preventDefault(); submit(); }}>
         <div className="composer-input-bar"><input ref={titleInput} aria-label="Ticket title" aria-description="Type or say a ticket. Start with Find to search. Press Enter to submit or Escape to clear." placeholder="New ticket or Find…" aria-busy={saving} maxLength={500} value={draft.title} disabled={saving}
-        onClick={() => { if (!manualEntry) toggleVoice(); }} onChange={e => typeTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); typeTitle(''); } if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+        onClick={() => { if (!manualEntry) { if (listening) voice.current?.stop(false); else startVoice(); } }} onChange={e => typeTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); typeTitle(''); } if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {android && <button type="button" className="icon-button add-ticket-toggle" aria-label="Add ticket" aria-expanded={manualEntry} disabled={saving} onClick={() => { voice.current?.cancel(); setListening(false); setManualEntry(true); typedDraft.current = true; titleInput.current?.focus(); }}><Plus size={22}/></button>}
-        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
+        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} showDate={false} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active statuses' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest</option><option value="due">Date, title ↑</option><option value="priority">Priority</option></select></label></div>{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
         {android && manualEntry && <div className="manual-entry-actions"><button type="button" className="text-button" disabled={saving} onClick={() => setManualEntry(false)}>Hide form</button><button type="submit" className="primary" disabled={saving || !draft.title.trim() || findArgument(draft.title) !== null}>Save ticket</button></div>}
         <span className="voice-status" role="status">{listening ? 'Listening. Tap again to stop.' : saving ? 'Saving ticket.' : ''}</span>
       </form>
     </section>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
-    <section className="ticket-panel" aria-label="Tickets"><div className="filterbar">{!android && <button className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active statuses' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest</option><option value="due">Date, title ↑</option><option value="priority">Priority</option></select></label></div>
+    <section className="ticket-panel" aria-label="Tickets">
     <div className="table-head"><span aria-hidden="true"/><span>Status</span><span>Priority</span><span>Due date</span></div><div className="ticket-list">{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const doneButton = <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} disabled={updating.has(t.id) || t.status === 'Done'} onClick={() => void editInline(t, { status: 'Done' })}>d</button>; const content = <>
       <div className="ticket-title"><span className={`status-icon ${t.status === 'Done' ? 'done' : ''}`}>{t.status === 'Done' ? <Check size={17}/> : <Circle size={17}/>}</span><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className="ticket-title-button" aria-description={android ? "Tap to open ticket. Long press to edit status, priority, and due date." : undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => { if (android && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(t); } }}>{t.title}</TicketTitle>{android && <>{' '}<span className="ticket-date-done"><span className={`ticket-list-date ${overdue(t) ? 'overdue' : ''}`}> · {t.due_date ? <time dateTime={t.due_date}>{displayDate(t.due_date)}</time> : 'No date'}</span>{' '}{doneButton}</span></>}</span>{t.description && <p>{t.description}</p>}</div></div>
       <select className={`inline-status status-${(t.status || '').toLowerCase().replaceAll(' ', '-')}`} aria-label={`Status for ticket ${t.id}`} value={t.status || ''} disabled={updating.has(t.id)} onChange={e => { if (e.target.value === 'delete') void removeTicket(t); else void editInline(t, { status: e.target.value as Draft['status'] || null }); }}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}{!android && <option value="delete">Delete</option>}</select>

@@ -3,7 +3,7 @@ const userId = 'bdfe3c81-3e96-4928-aa91-dc4ebabb7e87';
 async function mockApp(page: Page, ageDays = 0) {
   const now = Math.floor(Date.now() / 1000);
   const jwt = `e30.${Buffer.from(JSON.stringify({ sub: userId, exp: now + 3600, amr: [{ method: 'password', timestamp: now - ageDays * 86400 }] })).toString('base64url')}.mock`;
-  await page.addInitScript(({ jwt, now, userId }) => { localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + 3600, expires_in: 3600, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId });
+  await page.addInitScript(({ jwt, now, userId }) => { (window as any).webkitSpeechRecognition = undefined; localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + 3600, expires_in: 3600, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId });
   let tickets: any[] = [];
   let comments: any[] = [];
   let attachments: any[] = [];
@@ -30,6 +30,13 @@ test('CRUD, comments, find, archive, restore, delete', async ({ page }) => {
   await expect(page.getByRole('button', { name: /#1001 Fix kitchen faucet/ })).toBeVisible();
   await page.getByRole('button', { name: /#1001 Fix kitchen faucet/ }).click();
   const dialog = page.getByRole('dialog');
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['fixture'], 'notes.txt', { type: 'text/plain' }));
+    return data;
+  });
+  await dialog.getByRole('button', { name: /Drop files here/ }).dispatchEvent('drop', { dataTransfer });
+  await expect(dialog.getByText('notes.txt', { exact: true })).toBeVisible();
   await dialog.getByLabel('Ticket title').fill('Fix bathroom faucet');
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Call the plumber');
@@ -78,12 +85,11 @@ async function mockVoice(page: Page) {
     }
     (window as any).SpeechRecognition = MockRecognition;
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => ({ getTracks: () => [{ stop() {} }] }) });
-    (window as any).AudioContext = class { async resume() {} async close() {} createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(data: Float32Array) { data.fill(0); } }; } createMediaStreamSource() { return { connect() {} }; } };
+    (window as any).AudioContext = class { state = 'running'; async resume() {} async close() {} createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(data: Float32Array) { data.fill(0); } }; } createMediaStreamSource() { return { connect() {} }; } };
   });
 }
 test('voice saves once after 3 seconds of silence with parsed fields', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
-  await page.getByRole('textbox', { name: 'Ticket title', exact: true }).click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => (window as any).recognition.onresult({ results: [[{ transcript: 'Call plumber tomorrow high priority status waiting' }]] }));
   await expect(page.getByRole('button', { name: /#1001 Call plumber/ })).toBeVisible({ timeout: 6000 });
@@ -92,7 +98,6 @@ test('voice saves once after 3 seconds of silence with parsed fields', async ({ 
 });
 test('second voice tap preserves draft without saving', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
-  await page.getByRole('textbox', { name: 'Ticket title', exact: true }).click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => (window as any).recognition.onresult({ results: [[{ transcript: 'Order printer ink' }]] }));
   await page.getByRole('textbox', { name: 'Ticket title', exact: true }).click();
@@ -152,7 +157,6 @@ test('typed content waits for Enter and rejects whitespace', async ({ page }) =>
 test('Enter while recording saves once and cancels the silence timer', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
   const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
-  await input.click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => (window as any).recognition.onresult({ results: [[{ transcript: 'Order new keyboard' }]] }));
   await input.press('Enter');
@@ -187,7 +191,6 @@ test('failed inline update keeps the saved value and reports an error', async ({
 });
 test('empty microphone stops after three seconds without a banner or ticket', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
-  await page.getByRole('textbox', { name: 'Ticket title', exact: true }).click();
   await expect(page.locator('.composer')).toHaveClass(/is-listening/);
   await expect(page.locator('.composer')).not.toHaveClass(/is-listening/, { timeout: 4500 });
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -197,7 +200,6 @@ test('empty microphone stops after three seconds without a banner or ticket', as
 test('typing during recording cancels auto-save and keeps cursor clicks in typing mode', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
   const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
-  await input.click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => (window as any).recognition.onresult({ results: [[{ transcript: 'Spoken draft' }]] }));
   await input.fill('Edited draft');
@@ -232,11 +234,11 @@ test('composer metadata is saved with a typed title', async ({ page }) => {
   const composer = page.getByRole('region', { name: 'Add ticket', exact: true });
   await composer.getByRole('combobox', { name: 'Status', exact: true }).selectOption('Waiting');
   await composer.getByRole('combobox', { name: 'Priority', exact: true }).selectOption('Urgent');
-  await composer.getByLabel('Due date', { exact: true }).fill('2026-12-15');
+  await expect(composer.getByLabel('Due date', { exact: true })).toHaveCount(0);
   await composer.getByLabel('Ticket title', { exact: true }).fill('Selected fields');
   await composer.getByLabel('Ticket title', { exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: /#1001 Selected fields/ })).toBeVisible();
-  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent', due_date: '2026-12-15' });
+  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent' });
 });
 
 test('Android voice uses recognition without a second microphone and keeps default metadata', async ({ page }) => {
@@ -247,8 +249,8 @@ test('Android voice uses recognition without a second microphone and keeps defau
   });
   await page.goto('./');
   const composer = page.getByRole('region', { name: 'Add ticket', exact: true });
-  await expect(composer.getByRole('combobox')).toHaveCount(0);
-  await composer.getByLabel('Ticket title', { exact: true }).click();
+  await expect(composer.locator('fieldset select')).toHaveCount(0);
+  await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => {
     const recognition = (window as any).recognition;
     recognition.onstart();
@@ -263,7 +265,6 @@ test('Android voice uses recognition without a second microphone and keeps defau
 
 test('microphone permission errors are visible and preserve the draft', async ({ page }) => {
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
-  await page.getByLabel('Ticket title', { exact: true }).click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => {
     const recognition = (window as any).recognition;
@@ -306,7 +307,7 @@ test('default view excludes Done and Cancelled but explicit status filters can s
   const state = await mockApp(page); await page.goto('./');
   const composer = page.getByRole('region', { name: 'Add ticket', exact: true });
   await expect(composer.getByLabel('Due date', { exact: true })).toHaveCount(0);
-  await expect(composer.getByRole('combobox')).toHaveCount(0);
+  await expect(composer.locator('fieldset select')).toHaveCount(0);
   const input = composer.getByLabel('Ticket title', { exact: true });
   await input.fill('Android task'); await input.press('Enter');
   const row = page.locator('.ticket-row');
@@ -419,16 +420,14 @@ test('Android titles flow across lines and keep the date with D', async ({ page 
 });
 
 
-test('No date persists when creating and editing tickets', async ({ page }) => {
+test('Date controls appear on existing tickets and a cleared date persists', async ({ page }) => {
   const state = await mockApp(page); await page.goto('./');
   const composer = page.locator('.composer');
-  await composer.getByRole('button', { name: 'No date', exact: true }).click();
+  await expect(composer.getByRole('button', { name: 'No date', exact: true })).toHaveCount(0);
   await composer.getByRole('textbox', { name: 'Ticket title', exact: true }).fill('Undated task');
   await composer.getByRole('textbox', { name: 'Ticket title', exact: true }).press('Enter');
   const row = page.locator('.ticket-row').first();
   const date = row.getByLabel('Due date for ticket 1001', { exact: true });
-  await expect(date).toHaveValue('');
-  expect(state.getTickets()[0].due_date).toBeNull();
   await date.fill('2027-01-10');
   await expect.poll(() => state.getTickets()[0].due_date).toBe('2027-01-10');
   await row.getByRole('button', { name: 'No date for ticket 1001', exact: true }).click();
@@ -446,21 +445,22 @@ test('No date persists when creating and editing tickets', async ({ page }) => {
 });
 
 
-test('Android plus opens a typed ticket form without starting audio', async ({ page }) => {
+test('Android plus stops startup audio and opens a typed ticket form', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 851 });
   await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android Chrome' }));
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
   const composer = page.getByRole('region', { name: 'Add ticket', exact: true });
+  await page.waitForFunction(() => !!(window as any).recognition);
   await composer.getByRole('button', { name: 'Add ticket', exact: true }).click();
-  await expect(composer.getByLabel('Due date', { exact: true })).toBeVisible();
+  await expect(composer.getByLabel('Due date', { exact: true })).toHaveCount(0);
   await expect(composer.getByRole('button', { name: 'Save ticket', exact: true })).toBeDisabled();
   await composer.getByLabel('Ticket title', { exact: true }).click();
-  expect(await page.evaluate(() => !!(window as any).recognition)).toBe(false);
+  expect(await page.evaluate(() => (window as any).recognition.onresult)).toBeNull();
+  await expect(composer).not.toHaveClass(/is-listening/);
   await composer.getByLabel('Ticket title', { exact: true }).fill('Typed Android ticket');
-  await composer.getByRole('button', { name: 'No date', exact: true }).click();
+  await expect(composer.getByRole('button', { name: 'No date', exact: true })).toHaveCount(0);
   await composer.getByRole('button', { name: 'Save ticket', exact: true }).click();
   await expect(page.getByRole('button', { name: '#1001 Typed Android ticket', exact: true })).toBeVisible();
-  expect(state.getTickets()[0].due_date).toBeNull();
   await expect(composer.getByRole('button', { name: 'Save ticket', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -469,7 +469,6 @@ test('Android plus opens a typed ticket form without starting audio', async ({ p
 test('voice auto-save honors trailing no date', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android Chrome' }));
   const state = await mockApp(page); await mockVoice(page); await page.goto('./');
-  await page.getByRole('textbox', { name: 'Ticket title', exact: true }).click();
   await page.waitForFunction(() => !!(window as any).recognition);
   await page.evaluate(() => (window as any).recognition.onresult({ results: [[{ transcript: 'Call plumber no date.' }]] }));
   await expect(page.getByRole('button', { name: '#1001 Call plumber', exact: true })).toBeVisible({ timeout: 6000 });
@@ -490,6 +489,10 @@ test('desktop entry is compact with archive toggle and status deletion', async (
   expect(box.height).toBeLessThan(60);
   await expect(page.locator('.summary,.tabs')).toHaveCount(0);
   const archive = composer.getByRole('button', { name: 'Archive', exact: true });
+  const sortBox = (await composer.getByLabel('Sort tickets').boundingBox())!;
+  const archiveBox = (await archive.boundingBox())!;
+  expect(sortBox.x + sortBox.width).toBeLessThan(archiveBox.x);
+  expect(Math.abs(sortBox.y - archiveBox.y)).toBeLessThan(8);
   await archive.click(); await expect(archive).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.ticket-row')).toHaveCount(0);
   await archive.click(); await expect(page.locator('.ticket-row')).toHaveCount(1);
