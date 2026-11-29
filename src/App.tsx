@@ -114,12 +114,16 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       setOrder(previous => {
         const remaining = orderedTickets(existing.filter(t => t.id !== ticket.id), previous);
         const active = remaining.filter(t => !t.archived && unfinished(t));
-        const index = ticket.priority === 'High' || ticket.priority === 'Urgent' ? 0
-          : ticket.priority === 'Low' ? Math.max(0, active.length - 2)
-          : Math.floor(active.length / 2);
         const ids = remaining.map(t => t.id);
-        const anchor = active[index];
-        ids.splice(anchor ? ids.indexOf(anchor.id) : ids.length, 0, ticket.id);
+        if (ticket.priority === 'Low') {
+          const lastMedium = active.filter(t => t.priority === 'Medium').at(-1);
+          const after = lastMedium ?? active.at(-1);
+          ids.splice(after ? ids.indexOf(after.id) + 1 : ids.length, 0, ticket.id);
+        } else {
+          const index = ticket.priority === 'High' || ticket.priority === 'Urgent' ? 0 : Math.floor(active.length / 2);
+          const anchor = active[index];
+          ids.splice(anchor ? ids.indexOf(anchor.id) : ids.length, 0, ticket.id);
+        }
         return ids;
       });
       setSort('manual');

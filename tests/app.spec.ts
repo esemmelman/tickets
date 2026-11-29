@@ -218,6 +218,9 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
     await expect(input).toHaveValue('');
   }
   await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Three', 'One']);
+  const existingLow = page.getByLabel('Priority for ticket 1001');
+  await existingLow.selectOption('Low');
+  await expect(existingLow).toBeEnabled();
 
   for (const [title, priority] of [['Low task', 'Low'], ['Middle task', 'Medium'], ['Top task', 'High']]) {
     await input.press('Escape');
@@ -228,7 +231,7 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
     await expect(titles.filter({ hasText: title })).toBeVisible();
     expect(state.getTickets().at(-1)).toMatchObject({ title, priority });
   }
-  await expect(titles).toHaveText(['Top task', 'Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One']);
+  await expect(titles).toHaveText(['Top task', 'Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'One']);
 
   const titleBox = (await page.getByRole('button', { name: '#1008 Top task', exact: true }).boundingBox())!;
   const destination = (await page.getByRole('button', { name: '#1001 One', exact: true }).boundingBox())!;
@@ -242,13 +245,13 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   await page.mouse.down();
   await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 5 });
   await page.mouse.up();
-  const reordered = ['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One', 'Top task'];
+  const reordered = ['Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'One', 'Top task'];
   await expect(titles).toHaveText(reordered);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await expect(titles).toHaveText(reordered);
   await page.getByRole('button', { name: '#1008 Top task', exact: true }).press('ArrowUp');
-  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'Top task', 'One']);
+  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Middle task', 'Three', 'Low task', 'Top task', 'One']);
 });
 
 test('composer metadata is saved with a typed title', async ({ page }) => {
