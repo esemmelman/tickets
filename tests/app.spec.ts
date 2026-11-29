@@ -420,7 +420,8 @@ for (const android of [false, true]) {
     await dialog.getByRole('button', { name: 'Close ticket' }).click();
     const completionCircle = page.getByRole('button', { name: 'Mark ticket 1002 Done', exact: true });
     await expect(completionCircle).toBeEnabled();
-    await expect(completionCircle).toHaveCSS('background-color', 'rgb(23, 104, 93)');
+    await expect(completionCircle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(completionCircle.locator('svg')).toHaveCount(0);
     await completionCircle.click();
     await expect(page.locator('.ticket-title-button')).toHaveText(['Still active', 'Complete by swipe', 'Complete by circle']);
     await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCSS('text-decoration-line', 'line-through');
@@ -460,7 +461,7 @@ for (const android of [false, true]) {
     else await page.getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(page.locator('.ticket-title-button')).toHaveText(['Already archived', 'Complete by circle', 'Complete by swipe']);
     await expect(swipeTitle).toHaveCSS('text-decoration-line', 'line-through');
-    await expect(page.getByRole('button', { name: 'Mark ticket 1003 Done', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Mark ticket 1003 Done', exact: true })).toHaveCount(0);
   });
 }
 

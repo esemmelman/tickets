@@ -307,10 +307,9 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         e.preventDefault();
       }}>{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const completed = t.status === 'Done'; const content = <>
       <div className="ticket-title">
-        <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
-          disabled={updating.has(t.id) || (completed && t.archived)} onClick={() => void editInline(t, { status: 'Done' })}>
-          <Check size={15} strokeWidth={3} aria-hidden="true"/>
-        </button><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
+        {completed && t.archived ? <span className="ticket-done-space" aria-hidden="true"/> :
+          <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
+            disabled={updating.has(t.id)} onClick={() => void editInline(t, { status: 'Done' })}/>}<div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
         sort === 'manual' ? 'Drag up or down to move this ticket.' : '',
         completed && t.archived ? '' : 'Swipe left to complete and archive.',
         android ? 'Long press to edit status and priority.' : '',
