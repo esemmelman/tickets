@@ -209,10 +209,12 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   if (sort === 'newest') filtered.sort((a, b) => b.id - a.id);
   if (sort === 'priority') filtered.sort((a, b) => priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!));
   const positions = new Map(order.map((id, index) => [id, index]));
+  const completionDirection = view === 'active' ? -1 : 1;
   filtered.sort((a, b) => {
     if (a.status !== 'Done' || b.status !== 'Done') return Number(a.status === 'Done') - Number(b.status === 'Done');
-    return (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
+    const completionOrder = (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
       a.updated_at.localeCompare(b.updated_at) || a.id - b.id;
+    return completionDirection * completionOrder;
   });
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);
 
@@ -226,7 +228,8 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       ids.splice(ids.indexOf(source), 1);
       const destination = ids.indexOf(target);
       const movingDown = filtered.findIndex(t => t.id === source) < filtered.findIndex(t => t.id === target);
-      ids.splice(destination + Number(movingDown), 0, source);
+      const insertAfter = sourceDone && completionDirection < 0 ? !movingDown : movingDown;
+      ids.splice(destination + Number(insertAfter), 0, source);
       return ids;
     });
     setNotice(`Ticket #${source} moved`);

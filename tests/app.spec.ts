@@ -444,7 +444,7 @@ for (const android of [false, true]) {
       await page.mouse.move(x - 95, y, { steps: 6 });
       await page.mouse.up();
     }
-    const mainOrder = ['Still active', 'Complete by circle', 'Complete by swipe'];
+    const mainOrder = ['Still active', 'Complete by swipe', 'Complete by circle'];
     await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
     await expect(swipeTitle).toHaveCSS('text-decoration-line', 'line-through');
     await page.getByLabel('Sort tickets').selectOption('newest');
