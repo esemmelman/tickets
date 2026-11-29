@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Archive, ArrowDown, Check, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
+import { Archive, Check, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
 import { blankDraft, errorMessage, passwordExpiry, supabase } from './lib';
 import { createTicket, deleteTicket, loadTickets, updateTicket } from './api';
 import { priorities, statuses } from './types';
@@ -73,7 +73,6 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem(completedKey) !== 'false');
   useEffect(() => { localStorage.setItem(completedKey, String(showCompleted)); }, [completedKey, showCompleted]);
   const [priority, setPriority] = useState('');
-  const [sort, setSort] = useState('manual');
   const [today, setToday] = useState(() => new Date().toDateString());
   useEffect(() => {
     let midnight: number;
@@ -146,7 +145,6 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         }
         return ids;
       });
-      setSort('manual');
       setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(ticket.status === 'Done' ? `Ticket #${ticket.id} completed and archived` : `Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
@@ -228,8 +226,6 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     (status === 'all' || (status ? t.status === status : view === 'archive' || t.status !== 'Cancelled')) &&
     (!priority || t.priority === priority) &&
     `${t.id} ${t.title} ${t.description} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, '')));
-  if (sort === 'newest') filtered.sort((a, b) => b.id - a.id);
-  if (sort === 'priority') filtered.sort((a, b) => priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!));
   const positions = new Map(order.map((id, index) => [id, index]));
   const completionDirection = view === 'active' ? -1 : 1;
   filtered.sort((a, b) => {
@@ -282,7 +278,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     const dy = e.clientY - current.y;
     if (!current.mode && Math.hypot(dx, dy) >= 8) {
       if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.3) current.mode = 'swipe';
-      else if (current.fromTicketNumber && sort === 'manual' && Math.abs(dy) > Math.abs(dx)) current.mode = 'move';
+      else if (current.fromTicketNumber && Math.abs(dy) > Math.abs(dx)) current.mode = 'move';
     }
     if (current.mode === 'move') setDragTarget(rowAt(e.clientX, e.clientY));
   }
@@ -309,7 +305,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         <div className="composer-input-bar"><input ref={titleInput} aria-label="Ticket title" aria-description="Type or say a ticket. End a spoken ticket with Low, Medium, or High. Start with Find to search. Press Enter to submit or Escape to clear." placeholder="New ticket or Find…" aria-busy={saving} maxLength={500} value={draft.title} disabled={saving}
         onClick={() => { if (!manualEntry) { if (listening) voice.current?.stop(false); else startVoice(); } }} onChange={e => typeTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); typeTitle(''); } if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {android && <button type="button" className="icon-button add-ticket-toggle" aria-label="Add ticket" aria-expanded={manualEntry} disabled={saving} onClick={() => { voice.current?.cancel(); setListening(false); setManualEntry(true); typedDraft.current = true; titleInput.current?.focus(); }}><Plus size={22}/></button>}
-        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (e.target.value === 'Done' && (android || view === 'active')) setShowCompleted(true); if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? (showCompleted ? 'Active + Done' : 'Active statuses') : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="manual">List order</option><option value="newest">Newest</option><option value="priority">Priority</option></select></label>{view === 'active' && <label className="completed-toggle">
+        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (e.target.value === 'Done' && (android || view === 'active')) setShowCompleted(true); if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? (showCompleted ? 'Active + Done' : 'Active statuses') : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select>{view === 'active' && <label className="completed-toggle">
           <input type="checkbox" checked={showCompleted} onChange={e => {
             setShowCompleted(e.target.checked);
             if (!e.target.checked && status === 'Done') setStatus('');
@@ -321,7 +317,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     </section>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
     <section className="ticket-panel" aria-label="Tickets">
-    <div className={`ticket-list ${sort === 'manual' ? 'reorderable' : ''}`}
+    <div className="ticket-list"
       onPointerDownCapture={startGesture}
       onPointerMove={trackGesture}
       onPointerUp={endGesture}
@@ -339,12 +335,12 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <div className="ticket-title">
         {completed && t.archived ? <span className="ticket-done-space" aria-hidden="true"/> :
           <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
-            disabled={updating.has(t.id)} onClick={() => void editInline(t, { status: 'Done' })}/>}<div><span className="number ticket-number" title={sort === 'manual' ? 'Drag the ticket number to reorder' : undefined} style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
-        sort === 'manual' ? 'Drag the ticket number or use the Up and Down arrow keys to reorder.' : '',
+            disabled={updating.has(t.id)} onClick={() => void editInline(t, { status: 'Done' })}/>}<div><span className="number ticket-number" title="Drag the ticket number to reorder" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
+        'Drag the ticket number or use the Up and Down arrow keys to reorder.',
         completed && t.archived ? '' : 'Swipe left to complete and archive.',
         android ? 'Long press to edit status and priority.' : '',
       ].filter(Boolean).join(' ') || undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => {
-        if (sort === 'manual' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
           const target = filtered[filtered.indexOf(t) + (e.key === 'ArrowDown' ? 1 : -1)];
           if (target) moveTicket(t.id, target.id);

@@ -461,8 +461,7 @@ for (const android of [false, true]) {
     const mainOrder = ['Still active', 'Complete by swipe', 'Complete by circle'];
     await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
     await expect(swipeTitle).toHaveCSS('text-decoration-line', 'line-through');
-    await page.getByLabel('Sort tickets').selectOption('newest');
-    await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
+    await expect(page.getByLabel('Sort tickets')).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
     expect(state.getTickets().slice(1)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 1002, status: 'Done', archived: true }),
@@ -471,6 +470,12 @@ for (const android of [false, true]) {
 
     const showCompleted = page.getByRole('checkbox', { name: 'Show completed' });
     await expect(showCompleted).toBeChecked();
+    if (android) {
+      const priorityBox = (await page.getByLabel('Filter priority').boundingBox())!;
+      const completedBox = (await showCompleted.boundingBox())!;
+      expect(completedBox.x).toBeGreaterThanOrEqual(priorityBox.x + priorityBox.width);
+      expect(Math.abs(completedBox.y + completedBox.height / 2 - priorityBox.y - priorityBox.height / 2)).toBeLessThan(5);
+    }
     await showCompleted.uncheck();
     await expect(page.locator('.ticket-title-button')).toHaveText(['Still active']);
     await page.reload();
@@ -607,10 +612,10 @@ test('desktop entry is compact with archive toggle and status deletion', async (
   expect(box.height).toBeLessThan(60);
   await expect(page.locator('.summary,.tabs')).toHaveCount(0);
   const archive = composer.getByRole('button', { name: 'Archive', exact: true });
-  const sortBox = (await composer.getByLabel('Sort tickets').boundingBox())!;
+  const completedBox = (await composer.getByText('Show completed', { exact: true }).boundingBox())!;
   const archiveBox = (await archive.boundingBox())!;
-  expect(sortBox.x + sortBox.width).toBeLessThan(archiveBox.x);
-  expect(Math.abs(sortBox.y - archiveBox.y)).toBeLessThan(8);
+  expect(completedBox.x + completedBox.width).toBeLessThan(archiveBox.x);
+  expect(Math.abs(completedBox.y - archiveBox.y)).toBeLessThan(8);
   await archive.click(); await expect(archive).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.ticket-row')).toHaveCount(0);
   await archive.click(); await expect(page.locator('.ticket-row')).toHaveCount(1);
