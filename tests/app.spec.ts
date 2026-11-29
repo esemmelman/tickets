@@ -312,13 +312,13 @@ test('Done is archived and Cancelled can still be found in active filters', asyn
     await input.fill(title); await input.press('Enter'); await expect(input).toHaveValue('');
   }
   await page.getByLabel('Status for ticket 1002').selectOption('Done');
-  await expect(page.getByLabel('Status for ticket 1002')).toHaveCount(0);
+  await expect(page.getByLabel('Status for ticket 1002')).toHaveValue('Done');
   await page.getByLabel('Status for ticket 1003').selectOption('Cancelled');
   await expect(page.getByLabel('Status for ticket 1003')).toHaveCount(0);
   await page.getByLabel('Status for ticket 1004').selectOption('');
   await expect(page.getByLabel('Status for ticket 1004')).toBeEnabled();
   await page.reload();
-  await expect(page.locator('.ticket-title-button')).toHaveText(['No status task', 'Open task']);
+  await expect(page.locator('.ticket-title-button')).toHaveText(['No status task', 'Open task', 'Finished task']);
   await expect(page.locator('.tabs')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archive', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
@@ -327,7 +327,7 @@ test('Done is archived and Cancelled can still be found in active filters', asyn
   await page.getByLabel('Filter status').selectOption('Cancelled');
   await expect(page.locator('.ticket-title-button')).toHaveText(['Cancelled task']);
   await page.getByLabel('Filter status').selectOption('all');
-  await expect(page.locator('.ticket-title-button')).toHaveCount(3);
+  await expect(page.locator('.ticket-title-button')).toHaveCount(4);
 });
 
  test('Android long press reveals editable fields, tap opens details, and scrolling cancels the hold', async ({ page }) => {
@@ -408,7 +408,7 @@ for (const android of [false, true]) {
     const state = await mockApp(page);
     await page.goto('./');
     const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
-    for (const title of ['Already archived', 'Complete by circle', 'Complete by swipe']) {
+    for (const title of ['Already archived', 'Complete by circle', 'Complete by swipe', 'Still active']) {
       await input.fill(title);
       await input.press('Enter');
       await expect(input).toHaveValue('');
@@ -422,7 +422,8 @@ for (const android of [false, true]) {
     await expect(completionCircle).toBeEnabled();
     await expect(completionCircle).toHaveCSS('background-color', 'rgb(23, 104, 93)');
     await completionCircle.click();
-    await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCount(0);
+    await expect(page.locator('.ticket-title-button')).toHaveText(['Still active', 'Complete by swipe', 'Complete by circle']);
+    await expect(page.getByRole('button', { name: '#1002 Complete by circle', exact: true })).toHaveCSS('text-decoration-line', 'line-through');
 
     const swipeTitle = page.getByRole('button', { name: '#1003 Complete by swipe', exact: true });
     const box = (await swipeTitle.boundingBox())!;
@@ -442,7 +443,11 @@ for (const android of [false, true]) {
       await page.mouse.move(x - 95, y, { steps: 6 });
       await page.mouse.up();
     }
-    await expect(page.locator('.ticket-row')).toHaveCount(0);
+    const mainOrder = ['Still active', 'Complete by circle', 'Complete by swipe'];
+    await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
+    await expect(swipeTitle).toHaveCSS('text-decoration-line', 'line-through');
+    await page.getByLabel('Sort tickets').selectOption('newest');
+    await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
     await expect(dialog).toHaveCount(0);
     expect(state.getTickets().slice(1)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 1002, status: 'Done', archived: true }),
@@ -450,6 +455,7 @@ for (const android of [false, true]) {
     ]));
 
     await page.reload();
+    await expect(page.locator('.ticket-title-button')).toHaveText(mainOrder);
     if (android) await page.getByLabel('Filter status').selectOption('archive');
     else await page.getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(page.locator('.ticket-title-button')).toHaveText(['Already archived', 'Complete by circle', 'Complete by swipe']);

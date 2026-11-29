@@ -202,24 +202,25 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     finally { updateLocks.current.delete(ticket.id); setUpdating(new Set(updateLocks.current)); }
   };
   const filtered = orderedTickets(tickets, order).filter(t =>
-    t.archived === (view === 'archive') &&
-    (status === 'all' || (status ? t.status === status : view === 'archive' || unfinished(t))) &&
+    (view === 'archive' ? t.archived : !t.archived || t.status === 'Done') &&
+    (status === 'all' || (status ? t.status === status : view === 'archive' || t.status !== 'Cancelled')) &&
     (!priority || t.priority === priority) &&
     `${t.id} ${t.title} ${t.description} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, '')));
   if (sort === 'newest') filtered.sort((a, b) => b.id - a.id);
   if (sort === 'priority') filtered.sort((a, b) => priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!));
-  if (view === 'archive') {
-    const positions = new Map(order.map((id, index) => [id, index]));
-    filtered.sort((a, b) => {
-      if (a.status !== 'Done' || b.status !== 'Done') return Number(a.status === 'Done') - Number(b.status === 'Done');
-      return (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
-        a.updated_at.localeCompare(b.updated_at) || a.id - b.id;
-    });
-  }
+  const positions = new Map(order.map((id, index) => [id, index]));
+  filtered.sort((a, b) => {
+    if (a.status !== 'Done' || b.status !== 'Done') return Number(a.status === 'Done') - Number(b.status === 'Done');
+    return (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
+      a.updated_at.localeCompare(b.updated_at) || a.id - b.id;
+  });
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);
 
   function moveTicket(source: number, target: number) {
     if (source === target) return;
+    const sourceDone = filtered.find(ticket => ticket.id === source)?.status === 'Done';
+    const targetDone = filtered.find(ticket => ticket.id === target)?.status === 'Done';
+    if (sourceDone !== targetDone) return;
     setOrder(previous => {
       const ids = orderedTickets(tickets, previous).map(ticket => ticket.id);
       ids.splice(ids.indexOf(source), 1);
@@ -283,7 +284,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
         <div className="composer-input-bar"><input ref={titleInput} aria-label="Ticket title" aria-description="Type or say a ticket. End a spoken ticket with Low, Medium, or High. Start with Find to search. Press Enter to submit or Escape to clear." placeholder="New ticket or Find…" aria-busy={saving} maxLength={500} value={draft.title} disabled={saving}
         onClick={() => { if (!manualEntry) { if (listening) voice.current?.stop(false); else startVoice(); } }} onChange={e => typeTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); typeTitle(''); } if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {android && <button type="button" className="icon-button add-ticket-toggle" aria-label="Add ticket" aria-expanded={manualEntry} disabled={saving} onClick={() => { voice.current?.cancel(); setListening(false); setManualEntry(true); typedDraft.current = true; titleInput.current?.focus(); }}><Plus size={22}/></button>}
-        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active statuses' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="manual">List order</option><option value="newest">Newest</option><option value="priority">Priority</option></select></label></div>{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
+        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active + Done' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="manual">List order</option><option value="newest">Newest</option><option value="priority">Priority</option></select></label></div>{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
         {android && manualEntry && <div className="manual-entry-actions"><button type="button" className="text-button" disabled={saving} onClick={() => setManualEntry(false)}>Hide form</button><button type="submit" className="primary" disabled={saving || !draft.title.trim() || findArgument(draft.title) !== null}>Save ticket</button></div>}
         <span className="voice-status" role="status">{listening ? 'Listening. Tap again to stop.' : saving ? 'Saving ticket.' : ''}</span>
       </form>
