@@ -10,8 +10,7 @@
 .ticket-title-button{display:inline;background:none;color:inherit;text-align:left;padding:0;font-size:14px;font-weight:550;line-height:1.5;overflow-wrap:anywhere}
 .ticket-title-button:hover{text-decoration:underline;color:var(--green)}
 .ticket-row select,.ticket-row input{min-width:0;width:100%;min-height:36px;font-size:12px;padding:7px 8px}
-.ticket-row .inline-date.overdue{color:#b26c61}
-@media(max-width:800px){.table-head{display:none}.ticket-row{grid-template-columns:minmax(0,1fr) 140px 155px}.ticket-title{grid-column:1/-1}.ticket-row .inline-status{grid-column:1}.ticket-row .inline-priority{grid-column:2}.ticket-row .inline-date{grid-column:3}}
+@media(max-width:800px){.table-head{display:none}.ticket-row{grid-template-columns:minmax(0,1fr) 140px 155px}.ticket-title{grid-column:1/-1}.ticket-row .inline-status{grid-column:1}.ticket-row .inline-priority{grid-column:2}}
 @media(max-width:520px){.ticket-row{grid-template-columns:minmax(0,1fr) minmax(0,.85fr) minmax(0,1.25fr);gap:7px}.ticket-row select,.ticket-row input{font-size:11px;padding:7px 4px}.ticket-title{margin-bottom:5px}}
 .ticket-row{min-height:44px;padding:5px 16px;gap:12px}
 .ticket-title{gap:9px}.ticket-title-button{font-size:13px;line-height:1.3}
@@ -37,7 +36,6 @@
   .fields>label:first-child{grid-column:1/-1}
   .compact-composer .fields input,.compact-composer .fields select,.detail-body .fields input,.detail-body .fields select{font-size:16px}
   .ticket-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:7px}
-  .ticket-row .inline-date{grid-column:1/-1}
 }
 
 /* Compact entry and ticket controls. */
@@ -88,31 +86,32 @@
 .android .ticket-title-button{min-width:0;font-size:17px;line-height:1.4}
 .android .ticket-title p{grid-column:2}
 
-.android .ticket-list-date{font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap}
-.android .ticket-list-date.overdue{color:#b26c61}
-
-
-.ticket-done{display:inline;padding:0;background:transparent;color:var(--green);font:inherit;line-height:inherit}
-.ticket-done:hover:not(:disabled){text-decoration:underline}
-.ticket-date-action{display:flex;align-items:center;gap:.25em;min-width:0}
-.ticket-date-action .inline-date{flex:1;min-width:0}
-.android .ticket-title-text{min-width:0;font-size:17px;line-height:1.4}
-.android-ticket-row:not(.expanded)>.ticket-date-action{display:none}
-.android-ticket-row.expanded>.ticket-date-action input{min-height:44px;font-size:16px;padding:4px 2px}
-@media(max-width:800px){.ticket-date-action{grid-column:3}}
-@media(max-width:600px){.ticket-date-action{grid-column:1/-1}}
-.android-ticket-row.expanded>.ticket-date-action{grid-column:auto}
-
-.android .ticket-date-done{white-space:nowrap}
-.android .ticket-title .number{align-self:start;line-height:23.8px}
+.ticket-done,.ticket-grip{width:30px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
+.ticket-grip{cursor:grab;touch-action:none}
+.ticket-grip:active{cursor:grabbing}
+.ticket-done:hover:not(:disabled),.ticket-grip:hover{background:#edf5f1}
+.ticket-row.drop-target{background:#eaf5ef;box-shadow:inset 0 -2px #419a87}
+.ticket-actions{display:flex;justify-content:flex-end;align-items:center;gap:3px;grid-column:4;grid-row:1}
+.table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 63px}
+.table-head,.ticket-row{gap:8px}
+.ticket-row{min-height:34px;padding:2px 16px}
+.ticket-row select{min-height:27px;padding:2px 6px}
+.android .ticket-title{grid-column:1;margin:0;min-height:0}
+.android-ticket-row:not(.expanded),.android-ticket-row.expanded{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.android .ticket-title{grid-column:1/3}
+.android-ticket-row .ticket-actions{grid-column:3}
+.android-ticket-row.expanded>select{min-height:36px}
+.android .ticket-title-text{min-width:0}
 .android .ticket-title-button:focus-visible{outline:3px solid #73b8a7;outline-offset:3px}
-
-.date-field{min-width:0;flex:1}
-.date-field .no-date{display:block;background:transparent;color:var(--green);font-size:11px;padding:3px 0;min-height:24px}
-.date-field .no-date[aria-pressed="true"]{font-weight:650}
-.date-field .no-date:hover:not(:disabled){text-decoration:underline}
-.ticket-date-action .date-field{display:flex;align-items:center;gap:5px}.ticket-date-action .no-date{flex-shrink:0}.ticket-date-action .inline-date{width:0}
-@media(min-width:801px){.table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 210px}}
+.comment-edited{color:var(--muted);font-size:11px;flex:1}
+.detail-body .fields{grid-template-columns:1fr 1fr}
+.detail-body .fields>label:first-child{grid-column:auto}
+.detail-save{justify-content:flex-end}
+@media(max-width:800px){
+  .app:not(.android) .ticket-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding:3px 10px;row-gap:3px}
+  .app:not(.android) .ticket-title{grid-column:1/3}
+  .app:not(.android) .ticket-actions{grid-column:3}
+}
 
 .android .composer-input-bar{grid-template-columns:minmax(0,1fr) auto}
 .android .composer-input-bar fieldset{grid-column:1/-1;width:100%;padding:8px 0}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Archive, ArrowDown, Check, Circle, Clock3, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
-import { blankDraft, displayDate, errorMessage, localDate, passwordExpiry, supabase } from './lib';
+import { Archive, ArrowDown, Check, Circle, Clock3, GripVertical, LogOut, Plus, RefreshCw, Ticket as TicketIcon, X } from 'lucide-react';
+import { blankDraft, errorMessage, passwordExpiry, supabase } from './lib';
 import { createTicket, deleteTicket, loadTickets, updateTicket } from './api';
 import { priorities, statuses } from './types';
 import type { Draft, Ticket } from './types';
@@ -17,8 +17,8 @@ function findArgument(text: string): string | null {
   return text.match(/^\s*find(?:\s+|$)(.*)$/i)?.[1].trim() ?? null;
 }
 
-function Fields({ draft, change, showDate = true }: { draft: Draft; showDate?: boolean; change: (draft: Draft) => void }) {
-  return <div className="fields">{showDate && <div className="date-field"><label>Due date<input type="date" value={draft.due_date || ''} onChange={e => change({ ...draft, due_date: e.target.value || null })}/></label><button type="button" className="no-date" aria-pressed={!draft.due_date} onClick={() => change({ ...draft, due_date: null })}>No date</button></div>}<label>Priority<select value={draft.priority || ''} onChange={e => change({ ...draft, priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status || ''} onChange={e => change({ ...draft, status: e.target.value as Draft['status'] || null })}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>;
+function Fields({ draft, change }: { draft: Draft; change: (draft: Draft) => void }) {
+  return <div className="fields"><label>Priority<select value={draft.priority || ''} onChange={e => change({ ...draft, priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status || ''} onChange={e => change({ ...draft, status: e.target.value as Draft['status'] || null })}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>;
 }
 export { Fields };
 function SignIn({ message }: { message: string }) {
@@ -53,9 +53,16 @@ export function App() {
   }, [session]);
   if (checking) return <div className="loading">Loading…</div>;
   if (!session) return <SignIn message={authMessage}/>;
-  return <Workspace key={session.user.id} email={session.user.email || ''}/>;
+  return <Workspace key={session.user.id} userId={session.user.id} email={session.user.email || ''}/>;
 }
-function Workspace({ email }: { email: string }) {
+const unfinished = (ticket: Ticket) => !['Done', 'Cancelled'].includes(ticket.status || '');
+
+function orderedTickets(tickets: Ticket[], order: number[]) {
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...tickets].sort((a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity) || b.id - a.id);
+}
+
+function Workspace({ email, userId }: { email: string; userId: string }) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -63,7 +70,19 @@ function Workspace({ email }: { email: string }) {
   const [view, setView] = useState<'active' | 'archive'>('active');
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
-  const [sort, setSort] = useState('due');
+  const [sort, setSort] = useState('manual');
+  const orderKey = `tickets-order-${userId}`;
+  const [order, setOrder] = useState<number[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(orderKey) || '[]');
+      return Array.isArray(stored) ? stored.filter(Number.isSafeInteger) : [];
+    } catch { return []; }
+  });
+  useEffect(() => { localStorage.setItem(orderKey, JSON.stringify(order)); }, [order, orderKey]);
+  const [dragTarget, setDragTarget] = useState<number | null>(null);
+  const loadedTickets = useRef<Promise<Ticket[]> | null>(null);
+  const ticketsRef = useRef(tickets);
+  ticketsRef.current = tickets;
   const [selected, setSelected] = useState<Ticket | null>(null);
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const query = findArgument(draft.title) ?? '';
@@ -79,14 +98,30 @@ function Workspace({ email }: { email: string }) {
   const requestId = useRef(crypto.randomUUID());
   const savingRef = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
-  const refresh = useCallback(async () => { setLoading(true); try { setTickets(await loadTickets()); setError(''); } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); } }, []);
+  const refresh = useCallback(async () => { setLoading(true); try { const pending = loadTickets(); loadedTickets.current = pending; const items = await pending; ticketsRef.current = items; setTickets(items); setError(''); } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); } }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(timer); }, [notice]);
   const save = useCallback(async (value: Draft) => {
     if (savingRef.current || !value.title.trim() || findArgument(value.title) !== null) return;
 
     savingRef.current = true; setSaving(true); setError('');
-    try { const ticket = await createTicket(value, requestId.current); setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(`Ticket #${ticket.id} saved`); }
+    try {
+      await loadedTickets.current?.catch(() => null);
+      const existing = ticketsRef.current;
+      const ticket = await createTicket(value, requestId.current);
+      setOrder(previous => {
+        const remaining = orderedTickets(existing.filter(t => t.id !== ticket.id), previous);
+        const active = remaining.filter(t => !t.archived && unfinished(t));
+        const index = ticket.priority === 'High' || ticket.priority === 'Urgent' ? 0
+          : ticket.priority === 'Low' ? Math.max(0, active.length - 2)
+          : Math.floor(active.length / 2);
+        const ids = remaining.map(t => t.id);
+        const anchor = active[index];
+        ids.splice(anchor ? ids.indexOf(anchor.id) : ids.length, 0, ticket.id);
+        return ids;
+      });
+      setSort('manual');
+      setTickets(items => [ticket, ...items.filter(t => t.id !== ticket.id)]); setDraft(blankDraft()); setManualEntry(false); typedDraft.current = false; requestId.current = crypto.randomUUID(); setNotice(`Ticket #${ticket.id} saved`); }
     catch (e) { setError(errorMessage(e)); setDraft(value); }
     finally { savingRef.current = false; setSaving(false); }
   }, []);
@@ -151,28 +186,68 @@ function Workspace({ email }: { email: string }) {
     } catch (e) { setError(errorMessage(e)); }
     finally { updateLocks.current.delete(ticket.id); setUpdating(new Set(updateLocks.current)); }
   };
-  const unfinished = (t: Ticket) => !['Done', 'Cancelled'].includes(t.status || '');
-  const filtered = tickets.filter(t => t.archived === (view === 'archive') && (status === 'all' || (status ? t.status === status : view === 'archive' || unfinished(t))) && (!priority || t.priority === priority) && `${t.id} ${t.title} ${t.description} ${t.due_date || ''} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, ''))).sort((a, b) => sort === 'due' ? (a.due_date || '9999').localeCompare(b.due_date || '9999') || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.id - b.id : sort === 'priority' ? priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!) || b.id - a.id : b.id - a.id);
+  const filtered = orderedTickets(tickets, order).filter(t =>
+    t.archived === (view === 'archive') &&
+    (status === 'all' || (status ? t.status === status : view === 'archive' || unfinished(t))) &&
+    (!priority || t.priority === priority) &&
+    `${t.id} ${t.title} ${t.description} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, '')));
+  if (sort === 'newest') filtered.sort((a, b) => b.id - a.id);
+  if (sort === 'priority') filtered.sort((a, b) => priorities.indexOf(b.priority!) - priorities.indexOf(a.priority!));
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);
-  const overdue = (t: Ticket) => !!t.due_date && t.due_date < localDate() && !['Done', 'Cancelled'].includes(t.status || '');
+
+  function moveTicket(source: number, target: number) {
+    if (source === target) return;
+    setOrder(previous => {
+      const ids = orderedTickets(tickets, previous).map(ticket => ticket.id);
+      ids.splice(ids.indexOf(source), 1);
+      const destination = ids.indexOf(target);
+      const movingDown = filtered.findIndex(t => t.id === source) < filtered.findIndex(t => t.id === target);
+      ids.splice(destination + Number(movingDown), 0, source);
+      return ids;
+    });
+    setNotice(`Ticket #${source} moved`);
+  }
+
+  function rowAt(x: number, y: number) {
+    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-ticket-id]');
+    return row ? Number(row.dataset.ticketId) : null;
+  }
+
   return <div className={`app ${android ? 'android' : ''}`}><main className="workspace"><header className="topbar"><div className="brand"><span className="brand-icon"><TicketIcon size={23}/></span><h1>Tickets</h1><span className="version">v{__APP_VERSION__}</span></div><div className="account"><span>{email}</span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={async () => { const { error } = await supabase.auth.signOut({ scope: 'local' }); if (error) setError(error.message); }}><LogOut size={18}/></button></div></header>
     <section className={`composer compact-composer ${listening ? 'is-listening' : ''}`} aria-label="Add ticket">
       <form onSubmit={e => { e.preventDefault(); submit(); }}>
-        <div className="composer-input-bar"><input ref={titleInput} aria-label="Ticket title" aria-description="Type or say a ticket. Start with Find to search. Press Enter to submit or Escape to clear." placeholder="New ticket or Find…" aria-busy={saving} maxLength={500} value={draft.title} disabled={saving}
+        <div className="composer-input-bar"><input ref={titleInput} aria-label="Ticket title" aria-description="Type or say a ticket. End a spoken ticket with Low, Medium, or High. Start with Find to search. Press Enter to submit or Escape to clear." placeholder="New ticket or Find…" aria-busy={saving} maxLength={500} value={draft.title} disabled={saving}
         onClick={() => { if (!manualEntry) { if (listening) voice.current?.stop(false); else startVoice(); } }} onChange={e => typeTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); typeTitle(''); } if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {android && <button type="button" className="icon-button add-ticket-toggle" aria-label="Add ticket" aria-expanded={manualEntry} disabled={saving} onClick={() => { voice.current?.cancel(); setListening(false); setManualEntry(true); typedDraft.current = true; titleInput.current?.focus(); }}><Plus size={22}/></button>}
-        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} showDate={false} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active statuses' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="newest">Newest</option><option value="due">Date, title ↑</option><option value="priority">Priority</option></select></label></div>{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
+        {(!android || manualEntry) && <fieldset disabled={saving}><Fields draft={draft} change={next => { voice.current?.cancel(); setListening(false); draftRef.current = next; setDraft(next); }}/></fieldset>}<div className="filterbar">{!android && <button type="button" className="icon-button" aria-label="Refresh tickets" disabled={loading} onClick={() => void refresh()}><RefreshCw size={17} className={loading ? 'spin' : ''}/></button>}<select aria-label="Filter status" value={android && view === 'archive' ? 'archive' : status} onChange={e => { if (android) { setView(e.target.value === 'archive' ? 'archive' : 'active'); setStatus(e.target.value === 'archive' ? '' : e.target.value); } else setStatus(e.target.value); }}><option value="">{android || view === 'active' ? 'Active statuses' : 'All statuses'}</option>{(android || view === 'active') && <option value="all">All statuses</option>}{android && <option value="archive">Archive</option>}{statuses.map(s => <option key={s}>{s}</option>)}</select><select aria-label="Filter priority" value={priority} onChange={e => setPriority(e.target.value)}><option value="">All priorities</option>{priorities.map(p => <option key={p}>{p}</option>)}</select><label className="sort"><ArrowDown size={16}/><select aria-label="Sort tickets" value={sort} onChange={e => setSort(e.target.value)}><option value="manual">List order</option><option value="newest">Newest</option><option value="priority">Priority</option></select></label></div>{!android && <button type="button" className="archive-toggle secondary" aria-pressed={view === 'archive'} onClick={() => { setView(view === 'archive' ? 'active' : 'archive'); setStatus(''); }}><Archive size={16}/>Archive</button>}</div>
         {android && manualEntry && <div className="manual-entry-actions"><button type="button" className="text-button" disabled={saving} onClick={() => setManualEntry(false)}>Hide form</button><button type="submit" className="primary" disabled={saving || !draft.title.trim() || findArgument(draft.title) !== null}>Save ticket</button></div>}
         <span className="voice-status" role="status">{listening ? 'Listening. Tap again to stop.' : saving ? 'Saving ticket.' : ''}</span>
       </form>
     </section>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={16}/></button></div>}
     <section className="ticket-panel" aria-label="Tickets">
-    <div className="table-head"><span aria-hidden="true"/><span>Status</span><span>Priority</span><span>Due date</span></div><div className="ticket-list">{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const doneButton = <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} disabled={updating.has(t.id) || t.status === 'Done'} onClick={() => void editInline(t, { status: 'Done' })}>d</button>; const content = <>
-      <div className="ticket-title"><span className={`status-icon ${t.status === 'Done' ? 'done' : ''}`}>{t.status === 'Done' ? <Check size={17}/> : <Circle size={17}/>}</span><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className="ticket-title-button" aria-description={android ? "Tap to open ticket. Long press to edit status, priority, and due date." : undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => { if (android && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(t); } }}>{t.title}</TicketTitle>{android && <>{' '}<span className="ticket-date-done"><span className={`ticket-list-date ${overdue(t) ? 'overdue' : ''}`}> · {t.due_date ? <time dateTime={t.due_date}>{displayDate(t.due_date)}</time> : 'No date'}</span>{' '}{doneButton}</span></>}</span>{t.description && <p>{t.description}</p>}</div></div>
+    <div className="table-head"><span aria-hidden="true"/><span>Status</span><span>Priority</span><span aria-hidden="true"/></div><div className="ticket-list">{loading && !tickets.length ? <p className="empty">Loading tickets…</p> : filtered.length ? filtered.map(t => { const doneButton = <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} disabled={updating.has(t.id) || t.status === 'Done'} onClick={() => void editInline(t, { status: 'Done' })}>d</button>; const content = <>
+      <div className="ticket-title"><span className={`status-icon ${t.status === 'Done' ? 'done' : ''}`}>{t.status === 'Done' ? <Check size={17}/> : <Circle size={17}/>}</span><div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className="ticket-title-button" aria-description={android ? "Tap to open ticket. Long press to edit status and priority." : undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => { if (android && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(t); } }}>{t.title}</TicketTitle></span>{t.description && <p>{t.description}</p>}</div></div>
       <select className={`inline-status status-${(t.status || '').toLowerCase().replaceAll(' ', '-')}`} aria-label={`Status for ticket ${t.id}`} value={t.status || ''} disabled={updating.has(t.id)} onChange={e => { if (e.target.value === 'delete') void removeTicket(t); else void editInline(t, { status: e.target.value as Draft['status'] || null }); }}><option value="">None</option>{statuses.map(s => <option key={s}>{s}</option>)}{!android && <option value="delete">Delete</option>}</select>
       <select className="inline-priority" aria-label={`Priority for ticket ${t.id}`} value={t.priority || ''} disabled={updating.has(t.id)} onChange={e => void editInline(t, { priority: e.target.value as Draft['priority'] || null })}><option value="">None</option>{priorities.map(p => <option key={p}>{p}</option>)}</select>
-      <div className="ticket-date-action"><div className="date-field"><input type="date" className={`inline-date ${overdue(t) ? 'overdue' : ''}`} aria-label={`Due date for ticket ${t.id}`} value={t.due_date || ''} disabled={updating.has(t.id)} onChange={e => void editInline(t, { due_date: e.target.value || null })}/><button type="button" className="no-date" aria-label={`No date for ticket ${t.id}`} aria-pressed={!t.due_date} disabled={updating.has(t.id)} onClick={() => void editInline(t, { due_date: null })}>No date</button></div>{!android && <>{' '}{doneButton}</>}</div>
-    </>; return android ? <AndroidTicketRow key={t.id} dueToday={t.due_date === localDate()} busy={updating.has(t.id)} open={() => setSelected(t)}>{content}</AndroidTicketRow> : <div className={`ticket-row ${t.due_date === localDate() ? 'due-today' : ''}`} key={t.id} aria-busy={updating.has(t.id)}>{content}</div>; }) : <div className="empty"><TicketIcon size={30}/><p>{query || status || priority ? 'No matching tickets' : view === 'archive' ? 'No archived tickets' : 'No tickets yet'}</p>{!query && view === 'active' && <button className="text-button" onClick={() => titleInput.current?.focus()}>Add a ticket above</button>}</div>}</div><div className="panel-footer">{filtered.length} {filtered.length === 1 ? 'ticket' : 'tickets'}<span>v{__APP_VERSION__}</span></div></section>
+      <div className="ticket-actions">{doneButton}
+        {sort === 'manual' && <button type="button" className="ticket-grip" aria-label={`Move ticket ${t.id}`} title="Drag to move or use the Up and Down arrow keys"
+          onPointerDown={e => { if (e.button === 0 && e.isPrimary) { e.currentTarget.setPointerCapture(e.pointerId); setDragTarget(t.id); } }}
+          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setDragTarget(rowAt(e.clientX, e.clientY)); }}
+          onPointerUp={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const target = rowAt(e.clientX, e.clientY);
+            setDragTarget(null);
+            if (target !== null) moveTicket(t.id, target);
+          }}
+          onLostPointerCapture={() => setDragTarget(null)}
+          onKeyDown={e => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            const target = filtered[filtered.indexOf(t) + (e.key === 'ArrowDown' ? 1 : -1)];
+            if (target) moveTicket(t.id, target.id);
+          }}><GripVertical size={18}/></button>}
+      </div>
+    </>; const highlighted = dragTarget === t.id; return android ? <AndroidTicketRow key={t.id} id={t.id} highlighted={highlighted} busy={updating.has(t.id)} open={() => setSelected(t)}>{content}</AndroidTicketRow> : <div className={`ticket-row ${highlighted ? 'drop-target' : ''}`} data-ticket-id={t.id} key={t.id} aria-busy={updating.has(t.id)}>{content}</div>; }) : <div className="empty"><TicketIcon size={30}/><p>{query || status || priority ? 'No matching tickets' : view === 'archive' ? 'No archived tickets' : 'No tickets yet'}</p>{!query && view === 'active' && <button className="text-button" onClick={() => titleInput.current?.focus()}>Add a ticket above</button>}</div>}</div><div className="panel-footer">{filtered.length} {filtered.length === 1 ? 'ticket' : 'tickets'}<span>v{__APP_VERSION__}</span></div></section>
   </main>{notice && <div className="toast" role="status"><Check size={17}/>{notice}</div>}{selected && <TicketDetail ticket={selected} close={() => setSelected(null)} changed={updated => { setTickets(items => items.map(t => t.id === updated.id ? updated : t)); setSelected(updated); }} deleted={id => { setTickets(items => items.filter(t => t.id !== id)); setSelected(null); setNotice(`Ticket #${id} deleted`); }} notify={setNotice}/>}</div>;
 }

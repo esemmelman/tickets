@@ -8,6 +8,8 @@ export function parseVoice(input: string, reference = new Date(), defaults?: Dra
   if (noDate) title = title.replace(/\bno\s+date[\s,.!?;:]*$/i, '');
   let priority: Priority | null = defaults ? defaults.priority : 'Medium';
   let status: Status | null = defaults ? defaults.status : 'Open';
+  const ending = title.match(/(?:^|\s+)(low|medium|high)[\s,.!?;:]*$/i);
+  if (ending) title = title.slice(0, ending.index);
   title = title.replace(/\b(?:(?:set\s+)?priority\s*(?:to|is)?\s*(low|medium|normal|high|urgent|critical)|(low|medium|normal|high|urgent|critical)\s+priority)\b/gi, (_, a, b) => {
     const p = (a || b).toLowerCase();
     priority = ({ low: 'Low', medium: 'Medium', normal: 'Medium', high: 'High', urgent: 'Urgent', critical: 'Urgent' } as const)[p as 'low'];
@@ -17,6 +19,10 @@ export function parseVoice(input: string, reference = new Date(), defaults?: Dra
     status = /progress|working/i.test(s) ? 'In progress' : /waiting|hold|pending/i.test(s) ? 'Waiting' : /done|complet|closed/i.test(s) ? 'Done' : /cancel/i.test(s) ? 'Cancelled' : 'Open';
     return '';
   });
+  if (ending) {
+    const word = ending[1].toLowerCase();
+    priority = ({ low: 'Low', medium: 'Medium', high: 'High' } as const)[word as 'low' | 'medium' | 'high'];
+  }
   let due_date = defaults ? defaults.due_date : date;
   const dates = chrono.parse(title, reference, { forwardDate: true });
   if (dates.length) {

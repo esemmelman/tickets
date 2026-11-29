@@ -172,11 +172,9 @@ test('inline controls save without opening details; only the title opens them', 
   await expect(page.getByLabel('Status for ticket 1001')).toHaveValue('Waiting');
   await page.getByLabel('Priority for ticket 1001').selectOption('Urgent');
   await expect(page.getByLabel('Priority for ticket 1001')).toHaveValue('Urgent');
-  await page.getByLabel('Due date for ticket 1001').fill('2026-12-15');
-  await expect(page.getByLabel('Due date for ticket 1001')).toHaveValue('2026-12-15');
   await page.locator('.ticket-row .number').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent', due_date: '2026-12-15' });
+  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent' });
   await page.getByRole('button', { name: /#1001 Inline editing/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 });
@@ -210,24 +208,42 @@ test('typing during recording cancels auto-save and keeps cursor clicks in typin
   await input.press('Enter');
   await expect(page.getByRole('button', { name: /#1001 Edited draft/ })).toBeVisible();
 });
-test('compact rows sort by date then title ascending with undated tickets last', async ({ page }) => {
-  await mockApp(page); await page.goto('./');
+test('voice placement and drag order persist after reload', async ({ page }) => {
+  const state = await mockApp(page); await mockVoice(page); await page.goto('./');
   const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
-  for (const title of ['Zulu', 'Alpha', 'Earlier', 'Undated']) {
-    await input.fill(title); await input.press('Enter'); await expect(input).toHaveValue('');
+  const titles = page.locator('.ticket-title-button');
+  for (const title of ['One', 'Two', 'Three', 'Four', 'Five']) {
+    await input.fill(title);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
   }
-  await page.getByLabel('Due date for ticket 1001').fill('2026-12-15');
-  await expect(page.getByLabel('Due date for ticket 1001')).toBeEnabled();
-  await page.getByLabel('Due date for ticket 1002').fill('2026-12-15');
-  await expect(page.getByLabel('Due date for ticket 1002')).toBeEnabled();
-  await page.getByLabel('Due date for ticket 1003').fill('2026-12-14');
-  await expect(page.getByLabel('Due date for ticket 1003')).toBeEnabled();
-  await page.getByLabel('Due date for ticket 1004').fill('');
-  await expect(page.locator('.ticket-title-button')).toHaveText(['Earlier', 'Alpha', 'Zulu', 'Undated']);
-  const row = await page.locator('.ticket-row').first().boundingBox();
-  expect(row!.height).toBeLessThanOrEqual(48);
-});
+  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Three', 'One']);
 
+  for (const [title, priority] of [['Low task', 'Low'], ['Middle task', 'Medium'], ['Top task', 'High']]) {
+    await input.press('Escape');
+    await input.click();
+    await page.waitForFunction(() => !!(window as any).recognition?.onresult);
+    await page.evaluate(text => (window as any).recognition.onresult({ results: [[{ transcript: text }]] }), `${title} ${priority}.`);
+    await input.press('Enter');
+    await expect(titles.filter({ hasText: title })).toBeVisible();
+    expect(state.getTickets().at(-1)).toMatchObject({ title, priority });
+  }
+  await expect(titles).toHaveText(['Top task', 'Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One']);
+
+  const grip = (await page.getByRole('button', { name: 'Move ticket 1008' }).boundingBox())!;
+  const destination = (await page.locator('[data-ticket-id="1001"]').boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const reordered = ['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One', 'Top task'];
+  await expect(titles).toHaveText(reordered);
+  expect(destination.height).toBeLessThan(40);
+  await page.reload();
+  await expect(titles).toHaveText(reordered);
+  await page.getByRole('button', { name: 'Move ticket 1008' }).press('ArrowUp');
+  await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'Top task', 'One']);
+});
 
 test('composer metadata is saved with a typed title', async ({ page }) => {
   const state = await mockApp(page); await page.goto('./');
@@ -323,9 +339,7 @@ test('default view excludes Done and Cancelled but explicit status filters can s
   await expect(status).toBeEnabled();
   await page.getByLabel('Priority for ticket 1001').selectOption('Urgent');
   await expect(page.getByLabel('Priority for ticket 1001')).toBeEnabled();
-  await page.getByLabel('Due date for ticket 1001').fill('2026-12-15');
-  await expect(page.getByLabel('Due date for ticket 1001')).toBeEnabled();
-  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent', due_date: '2026-12-15' });
+  expect(state.getTickets()[0]).toMatchObject({ status: 'Waiting', priority: 'Urgent' });
   await page.getByRole('button', { name: 'Hide fields' }).click();
   await expect(status).toBeHidden();
   await row.dispatchEvent('pointerdown', { isPrimary: true, button: 0, clientX: 25, clientY: 25 });
@@ -392,7 +406,7 @@ for (const android of [false, true]) {
   });
 }
 
-test('Android titles flow across lines and keep the date with D', async ({ page }) => {
+test('Android titles flow across lines beside the row controls', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 851 });
   await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android Chrome' }));
   await mockApp(page); await page.goto('./');
@@ -407,43 +421,36 @@ test('Android titles flow across lines and keep the date with D', async ({ page 
   for (const width of [393, 360]) {
     await page.setViewportSize({ width, height: 851 });
     for (const row of await page.locator('.ticket-row').all()) {
-      const date = (await row.locator('time').boundingBox())!;
-      const done = (await row.locator('.ticket-done').boundingBox())!;
-      expect(Math.abs(date.y + date.height / 2 - done.y - done.height / 2)).toBeLessThan(5);
-      expect(done.x).toBeGreaterThan(date.x + date.width);
+      await expect(row.locator('.ticket-done')).toBeVisible();
+      await expect(row.locator('.ticket-grip')).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  await page.screenshot({ path: 'test-results/android-date-done.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/android-row-controls.png', fullPage: true });
   await clock.focus(); await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
 
-test('Date controls appear on existing tickets and a cleared date persists', async ({ page }) => {
+test('existing dates are hidden in the list, details and comments', async ({ page }) => {
   const state = await mockApp(page); await page.goto('./');
-  const composer = page.locator('.composer');
-  await expect(composer.getByRole('button', { name: 'No date', exact: true })).toHaveCount(0);
-  await composer.getByRole('textbox', { name: 'Ticket title', exact: true }).fill('Undated task');
-  await composer.getByRole('textbox', { name: 'Ticket title', exact: true }).press('Enter');
-  const row = page.locator('.ticket-row').first();
-  const date = row.getByLabel('Due date for ticket 1001', { exact: true });
-  await date.fill('2027-01-10');
-  await expect.poll(() => state.getTickets()[0].due_date).toBe('2027-01-10');
-  await row.getByRole('button', { name: 'No date for ticket 1001', exact: true }).click();
-  await expect.poll(() => state.getTickets()[0].due_date).toBeNull();
-  await date.fill('2027-01-11');
-  await expect.poll(() => state.getTickets()[0].due_date).toBe('2027-01-11');
-  await page.getByRole('button', { name: '#1001 Undated task', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'No date', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save changes' }).click();
-  await expect.poll(() => state.getTickets()[0].due_date).toBeNull();
-  await dialog.getByRole('button', { name: 'Close ticket' }).click();
+  const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
+  await input.fill('Existing task'); await input.press('Enter');
+  const ticket = page.getByRole('button', { name: '#1001 Existing task', exact: true });
+  await expect(ticket).toBeVisible();
+  state.getTickets()[0].due_date = '2027-01-10';
   await page.reload();
-  await expect(page.getByLabel('Due date for ticket 1001', { exact: true })).toHaveValue('');
+  await expect(ticket).toBeVisible();
+  await expect(page.getByText(/Due date|No date|Date, title/)).toHaveCount(0);
+  await ticket.click();
+  const detail = page.getByRole('dialog');
+  await detail.getByLabel('Comment').fill('A comment');
+  await detail.getByRole('button', { name: 'Add comment' }).click();
+  await expect(detail.getByText('A comment', { exact: true })).toBeVisible();
+  await expect(page.locator('input[type="date"], time')).toHaveCount(0);
+  await expect(detail.getByText(/^Created/)).toHaveCount(0);
+  expect(state.getTickets()[0].due_date).toBe('2027-01-10');
 });
-
 
 test('Android plus stops startup audio and opens a typed ticket form', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 851 });
@@ -474,7 +481,7 @@ test('voice auto-save honors trailing no date', async ({ page }) => {
   await expect(page.getByRole('button', { name: '#1001 Call plumber', exact: true })).toBeVisible({ timeout: 6000 });
   expect(state.getTickets()).toHaveLength(1);
   expect(state.getTickets()[0].due_date).toBeNull();
-  await expect(page.locator('.ticket-list-date')).toHaveText(' · No date');
+  await expect(page.getByText('No date', { exact: true })).toHaveCount(0);
 });
 
 
