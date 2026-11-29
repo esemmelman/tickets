@@ -74,6 +74,23 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   useEffect(() => { localStorage.setItem(completedKey, String(showCompleted)); }, [completedKey, showCompleted]);
   const [priority, setPriority] = useState('');
   const [sort, setSort] = useState('manual');
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    let midnight: number;
+    const updateDay = () => {
+      const now = new Date();
+      setToday(now.toDateString());
+      const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      window.clearTimeout(midnight);
+      midnight = window.setTimeout(updateDay, nextDay.getTime() - now.getTime());
+    };
+    updateDay();
+    document.addEventListener('visibilitychange', updateDay);
+    return () => {
+      window.clearTimeout(midnight);
+      document.removeEventListener('visibilitychange', updateDay);
+    };
+  }, []);
   const orderKey = `tickets-order-${userId}`;
   const [order, setOrder] = useState<number[]>(() => {
     try {
@@ -205,7 +222,9 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     finally { updateLocks.current.delete(ticket.id); setUpdating(new Set(updateLocks.current)); }
   };
   const filtered = orderedTickets(tickets, order).filter(t =>
-    (view === 'archive' ? t.archived : t.status === 'Done' ? showCompleted : !t.archived) &&
+    (view === 'archive' ? t.archived : t.status === 'Done'
+      ? showCompleted && !!t.completed_at && new Date(t.completed_at).toDateString() === today
+      : !t.archived) &&
     (status === 'all' || (status ? t.status === status : view === 'archive' || t.status !== 'Cancelled')) &&
     (!priority || t.priority === priority) &&
     `${t.id} ${t.title} ${t.description} ${t.priority || ''} ${t.status || ''}`.toLowerCase().includes(query.toLowerCase().replace(/^#/, '')));
@@ -216,7 +235,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   filtered.sort((a, b) => {
     if (a.status !== 'Done' || b.status !== 'Done') return Number(a.status === 'Done') - Number(b.status === 'Done');
     const completionOrder = (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
-      a.updated_at.localeCompare(b.updated_at) || a.id - b.id;
+      (a.completed_at ?? a.updated_at).localeCompare(b.completed_at ?? b.updated_at) || a.id - b.id;
     return completionDirection * completionOrder;
   });
   const idDigits = filtered.reduce((width, ticket) => Math.max(width, String(ticket.id).length), 4);

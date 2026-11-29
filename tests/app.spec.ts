@@ -1,9 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 const userId = 'bdfe3c81-3e96-4928-aa91-dc4ebabb7e87';
-async function mockApp(page: Page, ageDays = 0) {
+async function mockApp(page: Page, ageDays = 0, expiresIn = 3600) {
   const now = Math.floor(Date.now() / 1000);
-  const jwt = `e30.${Buffer.from(JSON.stringify({ sub: userId, exp: now + 3600, amr: [{ method: 'password', timestamp: now - ageDays * 86400 }] })).toString('base64url')}.mock`;
-  await page.addInitScript(({ jwt, now, userId }) => { (window as any).webkitSpeechRecognition = undefined; localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + 3600, expires_in: 3600, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId });
+  const jwt = `e30.${Buffer.from(JSON.stringify({ sub: userId, exp: now + expiresIn, amr: [{ method: 'password', timestamp: now - ageDays * 86400 }] })).toString('base64url')}.mock`;
+  await page.addInitScript(({ jwt, now, userId, expiresIn }) => { (window as any).webkitSpeechRecognition = undefined; localStorage.setItem('personal-tickets-auth-v1', JSON.stringify({ access_token: jwt, refresh_token: 'mock-refresh', token_type: 'bearer', expires_at: now + expiresIn, expires_in: expiresIn, user: { id: userId, email: 'owner@example.com', app_metadata: {}, user_metadata: {} } })); }, { jwt, now, userId, expiresIn });
   let tickets: any[] = [];
   let comments: any[] = [];
   let attachments: any[] = [];
@@ -15,8 +15,12 @@ async function mockApp(page: Page, ageDays = 0) {
     let result: any = records;
     const id = url.searchParams.get('id')?.replace('eq.', '');
     const ticketId = url.searchParams.get('ticket_id')?.replace('eq.', '');
-    if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: data.archived ?? false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
-    else if (method === 'PATCH') { const item = records.find(t => String(t.id) === id); Object.assign(item, req.postDataJSON()); result = item; }
+    if (method === 'POST') { const data = req.postDataJSON(); const item = { ...data, id: table === 'personal_tickets' ? 1001 + tickets.length : crypto.randomUUID(), user_id: userId, archived: data.archived ?? false, completed_at: data.status === 'Done' ? new Date().toISOString() : null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; records.push(item); result = item; }
+    else if (method === 'PATCH') { const item = records.find(t => String(t.id) === id); const changes = req.postDataJSON();
+      if (table === 'personal_tickets' && 'status' in changes && changes.status !== item.status) {
+        item.completed_at = changes.status === 'Done' ? new Date().toISOString() : null;
+      }
+      Object.assign(item, changes); result = item; }
     else if (method === 'DELETE') { records = records.filter(t => String(t.id) !== id); if (table === 'personal_tickets') tickets = records; else if (table === 'personal_ticket_comments') comments = records; else attachments = records; result = null; }
     else if (ticketId) result = records.filter(t => String(t.ticket_id) === ticketId);
     return route.fulfill({ json: result, headers: { 'content-range': `0-${records.length}/${records.length}` } });
@@ -482,6 +486,37 @@ for (const android of [false, true]) {
     await expect(page.getByRole('button', { name: 'Mark ticket 1003 Done', exact: true })).toHaveCount(0);
   });
 }
+
+test('the main list drops older completions at local midnight while Archive retains them', async ({ page }) => {
+  const state = await mockApp(page, 0, 172800);
+  await page.goto('./');
+  const input = page.getByRole('textbox', { name: 'Ticket title', exact: true });
+  for (const title of ['Older completion', 'Today completion', 'Still active']) {
+    await input.fill(title);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+  const beforeMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 58);
+  Object.assign(state.getTickets()[0], { archived: true, status: 'Done', completed_at: yesterday.toISOString(), updated_at: today.toISOString() });
+  Object.assign(state.getTickets()[1], { archived: true, status: 'Done', completed_at: today.toISOString() });
+
+  await page.clock.install({ time: new Date(beforeMidnight.getTime() - 1000) });
+  await page.clock.pauseAt(beforeMidnight);
+  await page.reload();
+  const titles = page.locator('.ticket-title-button');
+  await expect(page.getByRole('checkbox', { name: 'Show completed' })).toBeChecked();
+  await expect(titles).toHaveText(['Still active', 'Today completion']);
+  await page.clock.fastForward(3000);
+  await expect(titles).toHaveText(['Still active']);
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(titles).toHaveCount(2);
+  await expect(titles.filter({ hasText: 'Older completion' })).toBeVisible();
+  await expect(titles.filter({ hasText: 'Today completion' })).toBeVisible();
+});
 
 test('Android titles flow across lines beside the row controls', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 851 });
