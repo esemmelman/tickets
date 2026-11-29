@@ -86,13 +86,13 @@
 .android .ticket-title-button{min-width:0;font-size:17px;line-height:1.4}
 .android .ticket-title p{grid-column:2}
 
-.ticket-done,.ticket-grip{width:30px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
-.ticket-grip{cursor:grab;touch-action:none}
-.ticket-grip:active{cursor:grabbing}
-.ticket-done:hover:not(:disabled),.ticket-grip:hover{background:#edf5f1}
+.ticket-done{width:30px;height:26px;padding:0;border-radius:5px;background:transparent;color:var(--green)}
+.reorderable .ticket-title,.reorderable .ticket-title-button{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.reorderable .ticket-title:active,.reorderable .ticket-title-button:active{cursor:grabbing}
+.ticket-done:hover:not(:disabled){background:#edf5f1}
 .ticket-row.drop-target{background:#eaf5ef;box-shadow:inset 0 -2px #419a87}
 .ticket-actions{display:flex;justify-content:flex-end;align-items:center;gap:3px;grid-column:4;grid-row:1}
-.table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 63px}
+.table-head,.ticket-row{grid-template-columns:minmax(0,1fr) 140px 112px 30px}
 .table-head,.ticket-row{gap:8px}
 .ticket-row{min-height:34px;padding:2px 16px}
 .ticket-row select{min-height:27px;padding:2px 6px}
@@ -143,3 +143,24 @@
   .app:not(.android) .composer-input-bar{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:4px 8px}
   .app:not(.android) .composer-input-bar>input,.app:not(.android) .composer-input-bar>fieldset{grid-column:1/-1}
 }
+
+.ticket-list{display:grid;grid-template-columns:minmax(0,max-content) 140px 112px 30px minmax(0,1fr);column-gap:8px}
+.ticket-list>.ticket-row{grid-column:1/-1;grid-template-columns:subgrid}
+.ticket-list>.empty{grid-column:1/-1}
+.ticket-title p{contain:inline-size}
+.ticket-metadata{display:contents}
+@media(max-width:800px){
+  .ticket-list{grid-template-columns:minmax(0,max-content) 30px minmax(0,1fr)}
+  .app:not(.android) .ticket-list>.ticket-row{grid-template-columns:subgrid}
+  .app:not(.android) .ticket-title{grid-column:1}
+  .app:not(.android) .ticket-actions{grid-column:2}
+  .ticket-metadata{display:flex;grid-column:1/-1;gap:8px}
+  .ticket-metadata select{max-width:140px}
+}
+.android .ticket-list{grid-template-columns:minmax(0,max-content) 30px minmax(0,1fr)}
+.android .ticket-list>.ticket-row{grid-template-columns:subgrid}
+.android .ticket-title{grid-column:1}
+.android-ticket-row .ticket-actions{grid-column:2}
+.android .ticket-metadata{display:flex;grid-column:1/-1;gap:8px}
+.android .ticket-metadata select{max-width:140px;min-height:36px}
+.android-ticket-row:not(.expanded)>.ticket-metadata{display:none}

@@ -230,18 +230,24 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   }
   await expect(titles).toHaveText(['Top task', 'Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One']);
 
-  const grip = (await page.getByRole('button', { name: 'Move ticket 1008' }).boundingBox())!;
-  const destination = (await page.locator('[data-ticket-id="1001"]').boundingBox())!;
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  const titleBox = (await page.getByRole('button', { name: '#1008 Top task', exact: true }).boundingBox())!;
+  const destination = (await page.getByRole('button', { name: '#1001 One', exact: true }).boundingBox())!;
+  const firstRow = page.locator('.ticket-row').first();
+  await expect(page.getByRole('region', { name: 'Tickets', exact: true }).getByText(/^(Status|Priority)$/)).toHaveCount(0);
+  expect((await firstRow.boundingBox())!.height).toBeLessThan(40);
+  const titleWidths = await page.locator('.ticket-title').evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+  expect(new Set(titleWidths).size).toBe(1);
+  expect(titleWidths[0]).toBeLessThan(250);
+  await page.mouse.move(titleBox.x + titleBox.width / 2, titleBox.y + titleBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 5 });
   await page.mouse.up();
   const reordered = ['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'One', 'Top task'];
   await expect(titles).toHaveText(reordered);
-  expect(destination.height).toBeLessThan(40);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await expect(titles).toHaveText(reordered);
-  await page.getByRole('button', { name: 'Move ticket 1008' }).press('ArrowUp');
+  await page.getByRole('button', { name: '#1008 Top task', exact: true }).press('ArrowUp');
   await expect(titles).toHaveText(['Two', 'Four', 'Five', 'Middle task', 'Low task', 'Three', 'Top task', 'One']);
 });
 
@@ -422,7 +428,6 @@ test('Android titles flow across lines beside the row controls', async ({ page }
     await page.setViewportSize({ width, height: 851 });
     for (const row of await page.locator('.ticket-row').all()) {
       await expect(row.locator('.ticket-done')).toBeVisible();
-      await expect(row.locator('.ticket-grip')).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
