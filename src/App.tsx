@@ -83,7 +83,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
   });
   useEffect(() => { localStorage.setItem(orderKey, JSON.stringify(order)); }, [order, orderKey]);
   const [dragTarget, setDragTarget] = useState<number | null>(null);
-  const drag = useRef<{ id: number; pointer: number; x: number; y: number; mode: 'move' | 'swipe' | null; fromTitle: boolean } | null>(null);
+  const drag = useRef<{ id: number; pointer: number; x: number; y: number; mode: 'move' | 'swipe' | null; fromTicketNumber: boolean } | null>(null);
   const suppressDragClick = useRef(false);
   const loadedTickets = useRef<Promise<Ticket[]> | null>(null);
   const ticketsRef = useRef(tickets);
@@ -249,11 +249,11 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     const target = e.target as Element;
     const row = target.closest<HTMLElement>('[data-ticket-id]');
     if (!row || target.closest('select, input, .ticket-done, .close-row-fields')) return;
-    const fromTitle = !!target.closest('.ticket-title');
-    if (!fromTitle && target.closest('button')) return;
+    if (!target.closest('.ticket-title') && target.closest('button')) return;
+    const fromTicketNumber = !!target.closest('.ticket-number');
     // Capture real pointers only. Android's row also handles synthetic cancel events.
     try { target.setPointerCapture(e.pointerId); } catch { return; }
-    drag.current = { id: Number(row.dataset.ticketId), pointer: e.pointerId, x: e.clientX, y: e.clientY, mode: null, fromTitle };
+    drag.current = { id: Number(row.dataset.ticketId), pointer: e.pointerId, x: e.clientX, y: e.clientY, mode: null, fromTicketNumber };
   }
 
   function trackGesture(e: PointerEvent<HTMLDivElement>) {
@@ -263,7 +263,7 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
     const dy = e.clientY - current.y;
     if (!current.mode && Math.hypot(dx, dy) >= 8) {
       if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.3) current.mode = 'swipe';
-      else if (current.fromTitle && sort === 'manual' && Math.abs(dy) > Math.abs(dx)) current.mode = 'move';
+      else if (current.fromTicketNumber && sort === 'manual' && Math.abs(dy) > Math.abs(dx)) current.mode = 'move';
     }
     if (current.mode === 'move') setDragTarget(rowAt(e.clientX, e.clientY));
   }
@@ -320,8 +320,8 @@ function Workspace({ email, userId }: { email: string; userId: string }) {
       <div className="ticket-title">
         {completed && t.archived ? <span className="ticket-done-space" aria-hidden="true"/> :
           <button type="button" className="ticket-done" aria-label={`Mark ticket ${t.id} Done`} title="Complete and archive"
-            disabled={updating.has(t.id)} onClick={() => void editInline(t, { status: 'Done' })}/>}<div><span className="number" style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
-        sort === 'manual' ? 'Drag up or down to move this ticket.' : '',
+            disabled={updating.has(t.id)} onClick={() => void editInline(t, { status: 'Done' })}/>}<div><span className="number ticket-number" title={sort === 'manual' ? 'Drag the ticket number to reorder' : undefined} style={android ? { width: `${idDigits + 3}ch` } : undefined}>#{t.id}{android ? '  ' : ''}</span>{android ? null : " "}<span className="ticket-title-text"><TicketTitle role="button" tabIndex={0} className={`ticket-title-button ${completed ? 'completed-title' : ''}`} aria-description={[
+        sort === 'manual' ? 'Drag the ticket number or use the Up and Down arrow keys to reorder.' : '',
         completed && t.archived ? '' : 'Swipe left to complete and archive.',
         android ? 'Long press to edit status and priority.' : '',
       ].filter(Boolean).join(' ') || undefined} aria-label={`#${t.id} ${t.title}`} onClick={() => setSelected(t)} onKeyDown={e => {

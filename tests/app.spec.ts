@@ -237,7 +237,8 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   await expect(titles).toHaveText(['Top task', 'Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'One']);
 
   const titleBox = (await page.getByRole('button', { name: '#1008 Top task', exact: true }).boundingBox())!;
-  const destination = (await page.getByRole('button', { name: '#1001 One', exact: true }).boundingBox())!;
+  const numberBox = (await page.locator('[data-ticket-id="1008"] .ticket-number').boundingBox())!;
+  const destination = (await page.locator('[data-ticket-id="1001"]').boundingBox())!;
   const firstRow = page.locator('.ticket-row').first();
   await expect(page.getByRole('region', { name: 'Tickets', exact: true }).getByText(/^(Status|Priority)$/)).toHaveCount(0);
   expect((await firstRow.boundingBox())!.height).toBeLessThan(40);
@@ -246,7 +247,16 @@ test('voice placement and drag order persist after reload', async ({ page }) => 
   expect(titleWidths[0]).toBeLessThan(250);
   await page.mouse.move(titleBox.x + titleBox.width / 2, titleBox.y + titleBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 5 });
+  const destinationY = destination.y + destination.height / 2;
+  await page.mouse.move(titleBox.x + titleBox.width / 2, destinationY, { steps: 5 });
+  await page.mouse.up();
+  await expect(titles.first()).toHaveText('Top task');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const numberX = numberBox.x + numberBox.width / 2;
+  await page.mouse.move(numberX, numberBox.y + numberBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(numberX, destinationY, { steps: 5 });
   await page.mouse.up();
   const reordered = ['Five', 'Four', 'Three', 'Low task', 'Two', 'Middle task', 'One', 'Top task'];
   await expect(titles).toHaveText(reordered);
